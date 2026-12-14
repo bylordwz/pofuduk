@@ -54,9 +54,12 @@
         $proc.WaitForExit()
         if ($proc.ExitCode -ne 0) { throw $(if ($tr) { "kurulum programı $($proc.ExitCode) koduyla bitti" } else { "the installer exited with code $($proc.ExitCode)" }) }
 
+        # electron-builder's uninstall entry has no InstallLocation: the uninstaller sits next to the app
         $entry = Get-ItemProperty 'HKCU:\Software\Microsoft\Windows\CurrentVersion\Uninstall\*' -ErrorAction SilentlyContinue |
-            Where-Object { $_.DisplayName -like 'Pofuduk*' -and $_.InstallLocation } | Select-Object -First 1
-        $app = if ($entry) { Join-Path $entry.InstallLocation 'Pofuduk.exe' } else { Join-Path $env:LOCALAPPDATA 'Programs\Pofuduk\Pofuduk.exe' }
+            Where-Object { $_.DisplayName -like 'Pofuduk*' -and $_.UninstallString } | Select-Object -First 1
+        $uninstaller = if ($entry) { [regex]::Match($entry.UninstallString, '^"?([^"]+?\.exe)').Groups[1].Value }
+        $dir = if ($uninstaller) { Split-Path -Parent $uninstaller } else { Join-Path $env:LOCALAPPDATA 'Programs\Pofuduk' }
+        $app = Join-Path $dir 'Pofuduk.exe'
         if (-not (Test-Path -LiteralPath $app)) { throw $(if ($tr) { "kurulumdan sonra $app bulunamadı" } else { "$app is missing after the install" }) }
         Start-Process -FilePath $app
         Say "Pofuduk $version kuruldu ve açılıyor. Başlat menüsünde ve masaüstünde kısayolu var." "Pofuduk $version is installed and starting. It has shortcuts in the Start menu and on the desktop."
