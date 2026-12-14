@@ -55,7 +55,48 @@ jobs:
         run: sudo apt-get update && sudo apt-get install -y --no-install-recommends rpm xvfb
 
       - name: Build installers
+        if: runner.os != 'macOS'
         run: npx electron-builder ${{ matrix.args }} --publish never
+
+      # macOS: with the Developer ID in the repository's secrets electron-builder signs the app with
+      # the hardened runtime and has Apple notarize it (the ticket is stapled before the .dmg and
+      # .zip are made). Without the secrets: an ad-hoc signature as before (package.json's defaults),
+      # and macOS asks once before opening the app.
+      - name: Build installers (macOS)
+        if: runner.os == 'macOS'
+        env:
+          P12: ${{ secrets.MAC_CERT_P12 }}
+          P12_PASSWORD: ${{ secrets.MAC_CERT_PASSWORD }}
+          NOTARY_KEY: ${{ secrets.APPLE_API_KEY_P8 }}
+          NOTARY_KEY_ID: ${{ secrets.APPLE_API_KEY_ID }}
+          NOTARY_ISSUER: ${{ secrets.APPLE_API_ISSUER }}
+          NOTARY_APPLE_ID: ${{ secrets.APPLE_ID }}
+          NOTARY_PASSWORD: ${{ secrets.APPLE_APP_SPECIFIC_PASSWORD }}
+          NOTARY_TEAM: ${{ secrets.APPLE_TEAM_ID }}
+        run: |
+          if [ -z "$P12" ]; then
+            echo "::warning::No Developer ID in the secrets: the macOS app is signed ad hoc and is not notarized"
+            npx electron-builder ${{ matrix.args }} --publish never
+            exit 0
+          fi
+          if [ -n "$NOTARY_KEY" ]; then
+            printf '%s\n' "$NOTARY_KEY" > "$RUNNER_TEMP/AuthKey.p8"
+            export APPLE_API_KEY="$RUNNER_TEMP/AuthKey.p8" APPLE_API_KEY_ID="$NOTARY_KEY_ID" APPLE_API_ISSUER="$NOTARY_ISSUER"
+          elif [ -n "$NOTARY_APPLE_ID" ]; then
+            export APPLE_ID="$NOTARY_APPLE_ID" APPLE_APP_SPECIFIC_PASSWORD="$NOTARY_PASSWORD" APPLE_TEAM_ID="$NOTARY_TEAM"
+          else
+            echo "::error::A Developer ID but no notarization login in the secrets (APPLE_API_KEY_P8 or APPLE_ID)"; exit 1
+          fi
+          # package.json's ad-hoc defaults give way to the certificate and the hardened runtime
+          node -e '
+            const fs = require("fs"); const p = JSON.parse(fs.readFileSync("package.json", "utf8"));
+            delete p.build.mac.identity;
+            Object.assign(p.build.mac, { hardenedRuntime: true, entitlements: "build/entitlements.mac.plist",
+                                         entitlementsInherit: "build/entitlements.mac.plist" });
+            fs.writeFileSync("package.json", JSON.stringify(p, null, 2) + "\n");'
+          CSC_LINK="$P12" CSC_KEY_PASSWORD="$P12_PASSWORD" npx electron-builder ${{ matrix.args }} --publish never
+          rm -f "$RUNNER_TEMP/AuthKey.p8"
+          echo "MAC_SIGNED=1" >> "$GITHUB_ENV"
 
       # Build machines have no GPU: --smoke switches to software rendering by itself.
       - name: Smoke test (Linux)
@@ -77,6 +118,26 @@ jobs:
           # both architectures are built; start the one this machine can run
           if [ "$(uname -m)" = arm64 ]; then APP="dist/mac-arm64/Pofuduk.app"; else APP="dist/mac/Pofuduk.app"; fi
           "$APP/Contents/MacOS/Pofuduk" --smoke
+
+      # What a downloaded copy meets: each app must carry the Developer ID, the stapled ticket, and
+      # pass Gatekeeper as notarized. --smoke starts the binary directly and never asks Gatekeeper.
+      - name: Gatekeeper (macOS)
+        if: runner.os == 'macOS' && env.MAC_SIGNED == '1'
+        run: |
+          for app in dist/mac/Pofuduk.app dist/mac-arm64/Pofuduk.app; do
+            echo "== $app"
+            codesign --verify --deep --strict --verbose=2 "$app"
+            codesign -dv --verbose=2 "$app" 2>&1 | grep -E '^(Authority|TeamIdentifier|Timestamp|Runtime)'
+            codesign -dv "$app" 2>&1 | grep -q 'flags=.*runtime'
+            xcrun stapler validate "$app"
+            spctl --assess --type execute -vv "$app" 2>&1 | tee spctl.txt || true
+            if ! grep -q 'source=Notarized Developer ID' spctl.txt; then
+              # a build machine with Gatekeeper turned off answers "override=security disabled"
+              grep -q 'override=security disabled' spctl.txt || exit 1
+              codesign -dv --verbose=2 "$app" 2>&1 | grep -q '^Authority=Developer ID Application'
+              echo "::warning::Gatekeeper is off on this build machine; checked the signature and the stapled ticket only"
+            fi
+          done
 
       - uses: actions/upload-artifact@v4
         with:
