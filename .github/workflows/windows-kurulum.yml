@@ -207,32 +207,18 @@ jobs:
           'removed'
 
       # For comparison: the mark winget puts on an installer from its official source (winget-pkgs).
-      # A local manifest gets ZoneId=3 (internet) above; if the official source gives 3 as well,
-      # winget would not spare an unsigned installer the warning. 7-Zip is just a small package.
+      # A local manifest gets ZoneId=3 (internet) above, and Windows asks before starting it; on
+      # 2026-12-14 the official source gave ZoneId=2 (trusted sites), which Windows does not ask
+      # about. 7-Zip is just a small package from that source; nothing is installed here.
       - name: Resmi winget kaynağının koyduğu işaret (bilgi)
         continue-on-error: true
         run: |
-          Remove-ItemProperty -Path 'HKCU:\Software\Microsoft\Windows\CurrentVersion\Policies\Associations' -Name LowRiskFileTypes -ErrorAction SilentlyContinue
           $dl = Join-Path $env:RUNNER_TEMP 'winget-download'
           winget download --id 7zip.7zip --exact --source winget --download-directory $dl --accept-package-agreements --accept-source-agreements --disable-interactivity
-          Get-ChildItem $dl -Recurse -File | ForEach-Object {
+          Get-ChildItem $dl -Recurse -File -Filter *.exe | ForEach-Object {
             $mark = (Get-Content -LiteralPath $_.FullName -Stream Zone.Identifier -ErrorAction SilentlyContinue) -join ' '
-            "download: $($_.Name): $(if ($mark) { $mark } else { 'no Zone.Identifier' })"
+            "$($_.Name): $(if ($mark) { $mark } else { 'no Zone.Identifier' })"
           }
-          $p = Start-Process winget -ArgumentList 'install', '--id', '7zip.7zip', '--exact', '--source', 'winget', '--scope', 'machine', '--silent', '--accept-package-agreements', '--accept-source-agreements', '--disable-interactivity' -PassThru -NoNewWindow
-          $seen = @{}
-          while (-not $p.HasExited -and ((Get-Date) - $p.StartTime).TotalSeconds -lt 240) {
-            Get-ChildItem (Join-Path $env:TEMP 'WinGet') -Recurse -File -Filter *.exe -ErrorAction SilentlyContinue | Where-Object { -not $seen[$_.FullName] } | ForEach-Object {
-              $mark = (Get-Content -LiteralPath $_.FullName -Stream Zone.Identifier -ErrorAction SilentlyContinue) -join ' '
-              if ($mark) { $seen[$_.FullName] = 1; "install: $($_.FullName): $mark" }
-            }
-            Start-Sleep -Milliseconds 100
-          }
-          if (-not $p.HasExited) {
-            'winget install still running after 4 minutes'
-            Get-Process | Where-Object MainWindowTitle | Format-Table ProcessName, Id, MainWindowTitle -AutoSize | Out-String
-            Stop-Process -Id $p.Id -Force
-          } else { "winget install exit $($p.ExitCode)" }
 
       - uses: actions/upload-artifact@v4
         with:
