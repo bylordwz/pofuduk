@@ -167,11 +167,14 @@ jobs:
           APPX_NAME: ${{ vars.APPX_NAME || 'Pofuduk.Test' }}
           APPX_PUBLISHER: ${{ vars.APPX_PUBLISHER || 'CN=Pofuduk Test' }}
           APPX_PUBLISHER_NAME: ${{ vars.APPX_PUBLISHER_NAME || 'Tunahan İPEK' }}
+          # the Store wants the name reserved in Partner Center ("Pofuduk" itself was taken)
+          APPX_DISPLAY_NAME: ${{ vars.APPX_DISPLAY_NAME || 'Pofuduk' }}
         run: |
           node -e '
             const fs = require("fs"); const p = JSON.parse(fs.readFileSync("package.json", "utf8"));
             Object.assign(p.build.appx, { identityName: process.env.APPX_NAME, publisher: process.env.APPX_PUBLISHER,
-                                          publisherDisplayName: process.env.APPX_PUBLISHER_NAME });
+                                          publisherDisplayName: process.env.APPX_PUBLISHER_NAME,
+                                          displayName: process.env.APPX_DISPLAY_NAME });
             fs.writeFileSync("package.json", JSON.stringify(p, null, 2) + "\n");'
           npx electron-builder --win appx --x64 --arm64 --publish never
           ls -l dist/*.appx
