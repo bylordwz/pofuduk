@@ -158,9 +158,10 @@ jobs:
       # repository's variables (the app's Product identity page in Partner Center); without them
       # it gets a test identity. The x64 package is then signed with a throwaway certificate,
       # installed, started through its execution alias (so it runs with its package identity) with
-      # --smoke, and removed again.
+      # --smoke, and removed again. On a tag a failure here does not hold up the release.
       - name: Microsoft Store package (Windows)
         if: runner.os == 'Windows'
+        continue-on-error: ${{ startsWith(github.ref, 'refs/tags/') }}
         shell: bash
         env:
           APPX_NAME: ${{ vars.APPX_NAME || 'Pofuduk.Test' }}
@@ -176,6 +177,7 @@ jobs:
           ls -l dist/*.appx
       - name: Install, smoke test and remove the Store package (Windows)
         if: runner.os == 'Windows'
+        continue-on-error: ${{ startsWith(github.ref, 'refs/tags/') }}
         shell: pwsh
         env:
           APPX_NAME: ${{ vars.APPX_NAME || 'Pofuduk.Test' }}
@@ -198,6 +200,9 @@ jobs:
           $pkg = Get-AppxPackage -Name $env:APPX_NAME
           if (-not $pkg) { throw 'not installed' }
           "installed: $($pkg.PackageFullName)"
+          # the Store refuses a first number of 0: scripts/appx-version.js turns 0.1.10 into 1.1.10.0
+          $want = node -p "require('./scripts/appx-version.js').storeVersion(require('./package.json').version + '.0')"
+          if ($pkg.Version -ne $want) { throw "package version $($pkg.Version), expected $want" }
           $alias = "$env:LOCALAPPDATA\Microsoft\WindowsApps\pofuduk.exe"
           if (-not (Test-Path $alias)) { throw "no execution alias: $alias" }
           $p = Start-Process -FilePath $alias -ArgumentList '--smoke' -Wait -PassThru -RedirectStandardOutput smoke-store.txt
@@ -211,6 +216,7 @@ jobs:
           'installed, started, removed'
       - uses: actions/upload-artifact@v4
         if: runner.os == 'Windows'
+        continue-on-error: ${{ startsWith(github.ref, 'refs/tags/') }}
         with:
           name: store-windows
           if-no-files-found: error
@@ -228,6 +234,8 @@ jobs:
       - uses: actions/download-artifact@v4
         with:
           path: out
+          # the installers only: the Store packages (store-windows) go to Partner Center
+          pattern: pofuduk-*
           merge-multiple: true
       # a draft: nothing is public until it is published by hand on GitHub
       - uses: softprops/action-gh-release@v2

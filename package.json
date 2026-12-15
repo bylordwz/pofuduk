@@ -156,6 +156,7 @@
       "maxVersionTested": "10.0.26100.0",
       "artifactName": "Pofuduk-${version}-store-${arch}.${ext}"
     },
+    "appxManifestCreated": "./scripts/appx-version.js",
     "mac": {
       "target": [
         {
