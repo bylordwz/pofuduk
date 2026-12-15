@@ -6,6 +6,9 @@
 //            from a folder or a checkout.
 //   macOS:   the login item; apps are started from the Applications folder, which the .dmg
 //            install puts it in, so there is no menu entry to make.
+//   Microsoft Store build (process.windowsStore): the package has its Start menu entry, and its
+//            StartupTask (build/appxmanifest.xml) is turned on and off in Windows Settings: a
+//            login item written from inside the package would land in its private registry copy.
 const { app, shell } = require('electron');
 const fs = require('fs');
 const path = require('path');
@@ -26,6 +29,7 @@ function launcher() {
   if (!app.isPackaged) return { exec: path.join(ROOT, 'bin', 'pofuduk'), args: [] };
   return { exec: process.env.APPIMAGE || process.execPath, args: ['--ozone-platform=x11'] };
 }
+const STORE = IS_WIN && !!process.windowsStore;
 // Installed from a .deb/.rpm/pacman package, the system already has a menu entry.
 function systemPackaged() { return app.isPackaged && !process.env.APPIMAGE; }
 
@@ -79,11 +83,13 @@ function loginOpts() {
   return {};
 }
 function hasAutostart() {
+  if (STORE) return false;   // Windows Settings knows; the app cannot read it without WinRT
   if (IS_LINUX) return fs.existsSync(AUTOSTART);
   try { return !!app.getLoginItemSettings(loginOpts()).openAtLogin; } catch { return false; }
 }
-function canMenu() { return IS_LINUX ? !systemPackaged() : IS_WIN ? !nsisInstalled() : false; }
+function canMenu() { return IS_LINUX ? !systemPackaged() : IS_WIN ? !nsisInstalled() && !STORE : false; }
 function menuNote() {
+  if (STORE) return 'Microsoft Store kurulumu Başlat menüsüne zaten ekledi.';
   if (IS_MAC) return 'macOS’ta uygulamalar Uygulamalar klasöründen açılır; Pofuduk’u .dmg’den oraya sürüklemen yeterli.';
   if (IS_WIN && nsisInstalled()) return 'Kurulum programı Başlat menüsüne zaten ekledi.';
   if (IS_LINUX && systemPackaged()) return 'Paket kurulurken uygulama menüsüne zaten eklendi.';
@@ -106,6 +112,7 @@ module.exports = {
     }
   },
   setAutostart(on, name, dataDir) {
+    if (STORE) { shell.openExternal('ms-settings:startupapps'); return; }
     if (IS_LINUX) { if (on) write(AUTOSTART, entry(name, dataDir, 'X-GNOME-Autostart-enabled=true')); else fs.rmSync(AUTOSTART, { force: true }); return; }
     // started at login: no chat window, just the panda (and on macOS, without stealing focus).
     // Windows from a checkout: Electron itself, told where the app is.
@@ -131,7 +138,7 @@ module.exports = {
   status() {
     return {
       autostart: hasAutostart(), menu: IS_LINUX ? fs.existsSync(MENU) : IS_WIN ? fs.existsSync(WIN_LNK) : false,
-      canMenu: canMenu(), menuNote: menuNote(), platform: process.platform,
+      canMenu: canMenu(), menuNote: menuNote(), platform: process.platform, store: STORE,
       autostartWhere: IS_LINUX ? AUTOSTART.replace(os.homedir(), '~') : null,
       menuWhere: IS_LINUX ? MENU.replace(os.homedir(), '~') : IS_WIN ? 'Başlat menüsü' : null,
     };

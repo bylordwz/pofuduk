@@ -461,7 +461,7 @@ function registerIpc() {
   });
   handle('settings:desktop', (_, what, on) => {
     const name = settings.get().general.name;
-    if (what === 'autostart') { desktop.setAutostart(!!on, name, settings.dir); settings.set({ general: { autostart: !!on } }); }
+    if (what === 'autostart') { desktop.setAutostart(!!on, name, settings.dir); if (!desktop.status().store) settings.set({ general: { autostart: !!on } }); }
     if (what === 'menu' && desktop.status().canMenu) { if (on) desktop.installMenuEntry(name, settings.dir); else desktop.removeMenuEntry(); }
     return desktop.status();
   });
@@ -610,7 +610,9 @@ function smokeCheck() {
       controls: placed(ctl.settings) && placed(ctl.chat),
       top: reach.y < reach.workTop,
     };
-    finish(Object.values(checks).every(Boolean), { checks, pet, reach, frames: { settings: settingsPage?.bg, chat: chatPage?.bg }, controls: ctl, shell: { code: sh.code, out: sh.stdout.trim().slice(0, 60), err: sh.stderr.trim().slice(0, 200) }, top: top.split('\n').slice(0, 4), misses: protocolMod.misses });
+    // the Microsoft Store build: run inside its package, and the in-app updater stays off
+    const store = { windowsStore: !!process.windowsStore, update: updater?.kind };
+    finish(Object.values(checks).every(Boolean), { checks, store, pet, reach, frames: { settings: settingsPage?.bg, chat: chatPage?.bg }, controls: ctl, shell: { code: sh.code, out: sh.stdout.trim().slice(0, 60), err: sh.stderr.trim().slice(0, 200) }, top: top.split('\n').slice(0, 4), misses: protocolMod.misses });
   })().catch(e => finish(false, { reason: e.message }));
 }
 

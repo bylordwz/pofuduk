@@ -136,6 +136,26 @@
       "language": "1055",
       "buildUniversalInstaller": false
     },
+    "appx": {
+      "identityName": "Pofuduk.Test",
+      "publisher": "CN=Pofuduk Test",
+      "publisherDisplayName": "Tunahan İPEK",
+      "applicationId": "Pofuduk",
+      "displayName": "Pofuduk",
+      "languages": [
+        "tr-TR",
+        "en-US"
+      ],
+      "backgroundColor": "transparent",
+      "capabilities": [
+        "runFullTrust",
+        "microphone"
+      ],
+      "customManifestPath": "appxmanifest.xml",
+      "minVersion": "10.0.17763.0",
+      "maxVersionTested": "10.0.26100.0",
+      "artifactName": "Pofuduk-${version}-store-${arch}.${ext}"
+    },
     "mac": {
       "target": [
         {

@@ -152,6 +152,72 @@ jobs:
             dist/*.zip
             dist/latest*.yml
 
+      # ---- Windows: Microsoft Store package (appx) ------------------------------------------
+      # Built after the installers were collected, and never part of the release: Partner Center
+      # takes the unsigned packages and the Store signs them. The identity comes from the
+      # repository's variables (the app's Product identity page in Partner Center); without them
+      # it gets a test identity. The x64 package is then signed with a throwaway certificate,
+      # installed, started through its execution alias (so it runs with its package identity) with
+      # --smoke, and removed again.
+      - name: Microsoft Store package (Windows)
+        if: runner.os == 'Windows'
+        shell: bash
+        env:
+          APPX_NAME: ${{ vars.APPX_NAME || 'Pofuduk.Test' }}
+          APPX_PUBLISHER: ${{ vars.APPX_PUBLISHER || 'CN=Pofuduk Test' }}
+          APPX_PUBLISHER_NAME: ${{ vars.APPX_PUBLISHER_NAME || 'Tunahan İPEK' }}
+        run: |
+          node -e '
+            const fs = require("fs"); const p = JSON.parse(fs.readFileSync("package.json", "utf8"));
+            Object.assign(p.build.appx, { identityName: process.env.APPX_NAME, publisher: process.env.APPX_PUBLISHER,
+                                          publisherDisplayName: process.env.APPX_PUBLISHER_NAME });
+            fs.writeFileSync("package.json", JSON.stringify(p, null, 2) + "\n");'
+          npx electron-builder --win appx --x64 --arm64 --publish never
+          ls -l dist/*.appx
+      - name: Install, smoke test and remove the Store package (Windows)
+        if: runner.os == 'Windows'
+        shell: pwsh
+        env:
+          APPX_NAME: ${{ vars.APPX_NAME || 'Pofuduk.Test' }}
+          APPX_PUBLISHER: ${{ vars.APPX_PUBLISHER || 'CN=Pofuduk Test' }}
+        run: |
+          $ErrorActionPreference = 'Stop'
+          $appx = Get-Item dist\Pofuduk-*-store-x64.appx
+          $signtool = Get-ChildItem "${env:ProgramFiles(x86)}\Windows Kits\10\bin\10.*\x64\signtool.exe" |
+            Sort-Object { [version]$_.Directory.Parent.Name } | Select-Object -Last 1
+          $cert = New-SelfSignedCertificate -Type Custom -Subject $env:APPX_PUBLISHER -KeyUsage DigitalSignature `
+            -FriendlyName 'Pofuduk appx test' -CertStoreLocation Cert:\CurrentUser\My `
+            -TextExtension @('2.5.29.37={text}1.3.6.1.5.5.7.3.3', '2.5.29.19={text}')
+          $signed = "$env:RUNNER_TEMP\Pofuduk-test-signed.appx"
+          Copy-Item $appx $signed
+          & $signtool.FullName sign /fd SHA256 /sha1 $cert.Thumbprint /s My $signed
+          if ($LASTEXITCODE) { throw 'signtool failed' }
+          Export-Certificate -Cert $cert -FilePath "$env:RUNNER_TEMP\appx-test.cer" | Out-Null
+          Import-Certificate -FilePath "$env:RUNNER_TEMP\appx-test.cer" -CertStoreLocation Cert:\LocalMachine\TrustedPeople | Out-Null
+          Add-AppxPackage -Path $signed
+          $pkg = Get-AppxPackage -Name $env:APPX_NAME
+          if (-not $pkg) { throw 'not installed' }
+          "installed: $($pkg.PackageFullName)"
+          $alias = "$env:LOCALAPPDATA\Microsoft\WindowsApps\pofuduk.exe"
+          if (-not (Test-Path $alias)) { throw "no execution alias: $alias" }
+          $p = Start-Process -FilePath $alias -ArgumentList '--smoke' -Wait -PassThru -RedirectStandardOutput smoke-store.txt
+          Get-Content smoke-store.txt
+          $r = Get-Content smoke-store.txt | Where-Object { $_ -like '{*' } | Select-Object -Last 1 | ConvertFrom-Json
+          if ($p.ExitCode -or $r.smoke -ne 'ok') { throw "smoke failed (exit $($p.ExitCode))" }
+          if (-not $r.store.windowsStore) { throw 'ran without its package identity' }
+          if ($r.store.update -ne 'store') { throw "the in-app updater is not off: $($r.store.update)" }
+          Remove-AppxPackage $pkg.PackageFullName
+          if (Get-AppxPackage -Name $env:APPX_NAME) { throw 'still installed' }
+          'installed, started, removed'
+      - uses: actions/upload-artifact@v4
+        if: runner.os == 'Windows'
+        with:
+          name: store-windows
+          if-no-files-found: error
+          path: |
+            dist/*.appx
+            smoke-store.txt
+
   release:
     needs: build
     if: startsWith(github.ref, 'refs/tags/v')

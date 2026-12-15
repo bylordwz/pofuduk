@@ -113,7 +113,9 @@ const PAGES = {
         row('Her zaman üstte', 'Panda diğer pencerelerin üstünde durur.', toggle('general.alwaysOnTop')),
         row('Boyut', 'Pandanın ekrandaki büyüklüğü.', ...range('general.scale', 0.6, 2, 0.05, v => `${Math.round(v * 100)}%`)),
         row('Sohbet kısayolu', 'Her yerden sohbeti açıp kapatır. Örn: <code>Control+Alt+P</code>', text('general.shortcutChat', 'Control+Alt+P')),
-        row('Oturum açılınca başlat', `Bilgisayar açılınca panda da gelsin. ${{ win32: '(Windows’un başlangıç uygulamalarına eklenir)', darwin: '(Giriş öğelerine eklenir)' }[d.platform] || (d.autostartWhere ? `(${esc(d.autostartWhere)} kısayolu)` : '')}`, h('label', { class: 'switch' }, auto, h('span'))),
+        d.store
+          ? row('Oturum açılınca başlat', 'Bilgisayar açılınca panda da gelsin. Microsoft Store sürümünde Windows Ayarlar › Uygulamalar › Başlangıç bölümünden açılıp kapatılır.', btn('Başlangıç ayarlarını aç', () => api.invoke('settings:desktop', 'autostart', true)))
+          : row('Oturum açılınca başlat', `Bilgisayar açılınca panda da gelsin. ${{ win32: '(Windows’un başlangıç uygulamalarına eklenir)', darwin: '(Giriş öğelerine eklenir)' }[d.platform] || (d.autostartWhere ? `(${esc(d.autostartWhere)} kısayolu)` : '')}`, h('label', { class: 'switch' }, auto, h('span'))),
         d.canMenu ? row(d.platform === 'win32' ? 'Başlat menüsüne ekle' : 'Uygulama menüsüne ekle', d.platform === 'win32' ? 'Başlat menüsünde “Pofuduk” kısayolu oluşturur.' : `Uygulama menüsünde “Pofuduk” kısayolu oluşturur${d.menuWhere ? ` (<code>${esc(d.menuWhere)}</code>)` : ''}.`, h('label', { class: 'switch' }, menu, h('span')))
           : d.menuNote ? row('Uygulama menüsü', esc(d.menuNote)) : null,
         row('Pandayı köşeye getir', 'Ekran dışında kaldıysa ya da bulamıyorsan.', btn('Getir', async () => { await api.invoke('settings:reset-position'); flash(); })),
@@ -417,6 +419,8 @@ const PAGES = {
 // New versions (src/main/updater.js): the state comes with app:state and then as update:state.
 function updatesCard() {
   const u = STATE.update || { status: 'idle', kind: 'manual' };
+  // the Microsoft Store build: the Store brings new versions, there is nothing to check here
+  if (u.kind === 'store') return card('Güncellemeler', null, row(`Sürüm ${esc(STATE.version || '')}`, 'Microsoft Store’dan kuruldu: yeni sürümleri Store getirir.'));
   const manual = u.kind === 'manual';
   const text = {
     idle: 'Henüz denetlenmedi.',

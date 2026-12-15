@@ -11,6 +11,7 @@
 //   requires, so installMac swaps the app bundle itself.
 //   A copy that cannot replace itself (a checkout, an .rpm, a .deb with no polkit, an app run
 //   from the disk image) opens the release page instead.
+//   The Microsoft Store build (process.windowsStore) is updated by the Store: nothing is checked.
 const { app, shell, net } = require('electron');
 const fs = require('fs');
 const os = require('os');
@@ -27,9 +28,11 @@ function onPath(cmd) {
   return (process.env.PATH || '').split(path.delimiter).some(d => { try { fs.accessSync(path.join(d, cmd), fs.constants.X_OK); return true; } catch { return false; } });
 }
 
-/** How this copy can update itself: nsis | appimage | deb | mac | manual (the page). */
+/** How this copy can update itself: nsis | appimage | deb | mac | store (the Microsoft Store
+ *  does it) | manual (the page). */
 function installKind() {
   if (!app.isPackaged) return 'manual';
+  if (process.windowsStore) return 'store';
   if (process.platform === 'win32') {
     try { return fs.readdirSync(path.dirname(process.execPath)).some(n => /^Uninstall .*\.exe$/i.test(n)) ? 'nsis' : 'manual'; } catch { return 'manual'; }
   }
@@ -60,7 +63,7 @@ class Updater {
     this.updater = null; this.info = null; this.timer = null; this.macFile = null;
   }
 
-  enabled() { return app.isPackaged && this.settings.get().updates?.check !== false; }
+  enabled() { return app.isPackaged && this.kind !== 'store' && this.settings.get().updates?.check !== false; }
   set(patch) { this.state = { ...this.state, ...patch }; try { this.onChange?.(this.state); } catch {} }
 
   start() {
@@ -92,7 +95,7 @@ class Updater {
   /** manual: asked from Settings, so "up to date" and errors are shown; otherwise quiet. */
   async check(manual = false) {
     if (!app.isPackaged) { if (manual) this.set({ status: 'error', error: 'Kaynak koddan çalışıyor: güncellemek için git pull yeterli.' }); return this.state; }
-    if (['checking', 'downloading', 'installing'].includes(this.state.status)) return this.state;
+    if (['checking', 'downloading', 'installing'].includes(this.state.status) || this.kind === 'store') return this.state;
     const before = this.state.status;
     this.set({ status: 'checking', error: '', detail: '' });
     try {
@@ -116,7 +119,7 @@ class Updater {
 
   /** Download, check and install the announced version, then start again. */
   async install() {
-    if (this.state.status !== 'available' && this.state.status !== 'error') return this.state;
+    if (this.kind === 'store' || (this.state.status !== 'available' && this.state.status !== 'error')) return this.state;
     if (!this.info) { await this.check(true); if (this.state.status !== 'available') return this.state; }
     if (this.kind === 'manual') { shell.openExternal(PAGE); return this.state; }
     this.set({ status: 'downloading', percent: 0, error: '', detail: '' });
