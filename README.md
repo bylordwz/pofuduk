@@ -24,6 +24,15 @@ irm https://raw.githubusercontent.com/ipeq32/pofuduk/main/kur.ps1 | iex
 
 Betik ([`kur.ps1`](kur.ps1)) son sürümün bilgisayarına uyan kurulum dosyasını (x64 ya da ARM) GitHub'dan indirir, boyutunu ve SHA-512 özetini sürümün `latest.yml` dosyasıyla denetler, sihirbaz açmadan ve yönetici izni istemeden kullanıcı hesabına kurar, Pofuduk'u başlatır. Yeniden çalıştırılırsa son sürümü kurulu olanın üstüne kurar. PowerShell'in indirdiği dosyada tarayıcınınkindeki "internetten indirildi" işareti olmadığı için aşağıdaki Windows uyarısının bu yolda çıkmaması beklenir. GitHub Actions'ta Windows Server 2025'te Windows PowerShell 5.1 ve PowerShell 7 ile, Windows 11 ARM'de de denendi: hiçbir uyarı çıkmadan kurdu (ARM'de ARM sürümünü seçti) ve başlattı, uygulama açıkken yeniden kurdu, kaldırma kaydı sildi. Gerçek bir Windows 10/11 bilgisayarda ve Akıllı Uygulama Denetimi (Smart App Control) açıkken henüz denenmedi. winget paketi Microsoft'un incelemesinde; kabul edilince komutu buraya eklenecek.
 
+**Microsoft Store.** Pofuduk, Microsoft Store'a *Pofuduk Panda* adıyla gönderildi (Store kimliği `9N9LNWN95PN6`) ve Microsoft'un sertifikasyon incelemesinde; yayımlanınca bağlantısı buraya eklenecek. Store sürümü Windows 10/11 için x64 ve ARM paketleridir ve yukarıdaki kurulumdan şu noktalarda ayrılır:
+
+- Yeni sürümleri Store getirir. Pofuduk'un kendi güncelleme denetimi kapalıdır, GitHub'a yeni sürüm sorulmaz.
+- Oturum açılınca başlatma varsayılan olarak kapalıdır; Windows'un **Ayarlar → Uygulamalar → Başlangıç** bölümünden açılıp kapatılır. **Ayarlar → Genel**'deki **Başlangıç ayarlarını aç** düğmesi o bölümü açar.
+- Komut satırında `pofuduk --chat` gibi komutlar doğrudan çalışır.
+- Windows, paketli uygulamaların AppData altında oluşturduğu dosyaları (ayarlar, şifreli anahtarlar, sohbet geçmişi) pakete ayrılmış `%LOCALAPPDATA%\Packages\TunahanPEK.PofudukPanda_…` klasöründe tutar.
+
+x64 paketi GitHub Actions'ta Windows Server'da geçici bir sertifikayla imzalanıp kuruldu, `pofuduk` komutuyla paket içinde açılış denetiminden (`--smoke`) geçti; güncelleme denetiminin kapalı olduğu ve paket sürümünün doğru olduğu doğrulandı, sonra kaldırıldı. ARM paketi derlendi ama kurulmadı. Store'dan gerçek kurulum, oturum açılışında başlama, paket içinde mikrofonla konuşma ve gerçek bir Windows 10/11 bilgisayar henüz denenmedi.
+
 **İlk açılışta güvenlik uyarısı.** Windows ve Linux paketleri bir geliştirici sertifikasıyla imzalı değil, bu yüzden sistem bir kez uyarabilir. macOS paketleri 0.1.7'den beri imzalı:
 
 - **Windows:** "Windows bilgisayarınızı korudu" çıkarsa **Ek bilgi → Yine de çalıştır**.
@@ -32,7 +41,7 @@ Betik ([`kur.ps1`](kur.ps1)) son sürümün bilgisayarına uyan kurulum dosyası
 
 İlk açılışta panda ekranın sağ altına, görev çubuğunun (macOS'ta Dock'un) üstüne oturur. Tepside (macOS'ta menü çubuğunda) simgesi çıkar. **Ayarlar → Genel** bölümünden oturum açılınca kendiliğinden başlatılabilir; varsayılan olarak kapalıdır.
 
-**Güncelleme.** 0.1.3 ile birlikte Pofuduk yeni sürümü kendisi bulur. Panda yeni sürümü bir kez söyler, sağ tık menüsünde ve tepside **Güncelle** çıkar. Windows kurulumunda, Uygulamalar klasöründeki macOS uygulamasında, AppImage'da ve .deb paketinde dosyayı indirir, doğrular, kurar ve yeniden açılır; .deb'de yönetici şifresi sorulur. .rpm'de indirme sayfasını açar. Denetim **Ayarlar → Hakkında** bölümünden kapatılır. Açıkken günde birkaç kez GitHub'daki son sürümün bilgi dosyasını okur; bununla bir şey gönderilmez. 0.1.2 ve öncesinden bir kez elle güncellemek gerekir.
+**Güncelleme.** 0.1.3 ile birlikte Pofuduk yeni sürümü kendisi bulur. Panda yeni sürümü bir kez söyler, sağ tık menüsünde ve tepside **Güncelle** çıkar. Windows kurulumunda, Uygulamalar klasöründeki macOS uygulamasında, AppImage'da ve .deb paketinde dosyayı indirir, doğrular, kurar ve yeniden açılır; .deb'de yönetici şifresi sorulur. .rpm'de indirme sayfasını açar. Denetim **Ayarlar → Hakkında** bölümünden kapatılır. Microsoft Store sürümünü Store günceller. Açıkken günde birkaç kez GitHub'daki son sürümün bilgi dosyasını okur; bununla bir şey gönderilmez. 0.1.2 ve öncesinden bir kez elle güncellemek gerekir.
 
 ### Komut satırı
 
@@ -43,7 +52,7 @@ pofuduk --toggle                        # pandayı gizle/göster
 pofuduk --task "İndirilenler'i düzenle" # arka planda görev ver
 ```
 
-Pofuduk zaten açıksa bu komutlar çalışan pandaya iletilir. Windows'ta kurulum klasöründeki `Pofuduk.exe --chat`, macOS'ta `open -a Pofuduk --args --chat` biçiminde çağrılır.
+Pofuduk zaten açıksa bu komutlar çalışan pandaya iletilir. Windows'ta kurulum klasöründeki `Pofuduk.exe --chat` (Microsoft Store sürümünde `pofuduk --chat`), macOS'ta `open -a Pofuduk --args --chat` biçiminde çağrılır.
 
 ### Sistemler arası farklar
 
