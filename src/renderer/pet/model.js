@@ -2,13 +2,20 @@
 // with an inverted-hull outline, and indexes the nodes the animator drives.
 import * as THREE from 'app://pofuduk/vendor/three/three.module.js';
 import { GLTFLoader } from 'app://pofuduk/vendor/three-jsm/loaders/GLTFLoader.js';
-import { buildProceduralPanda } from './procedural.js';
+import { buildProceduralPanda, buildProceduralGorilla, buildProceduralEagle, buildProceduralCow, buildProceduralSeal } from './procedural.js';
 
 const UNLIT = new Set(['Eye_Highlight', 'Laptop_Screen', 'Sign_Face']);
-const NO_OUTLINE = new Set(['Eye', 'Eye_Highlight', 'Blush', 'Pad', 'Mouth', 'Nose', 'Sign_Face', 'Laptop_Screen', 'Bamboo_Dark', 'Leaf']);
-const NODES = ['Panda', 'Body', 'Head', 'Ear_L', 'Ear_R', 'EyePatch_L', 'EyePatch_R', 'Eyes_Open', 'Eyes_Closed', 'Eyes_Happy', 'Eyes_Dizzy',
-  'Nose', 'Mouth_Smile', 'Mouth_Open', 'Blush_L', 'Blush_R', 'NightCap', 'Arm_L', 'Arm_R', 'Hand_R_Socket', 'Leg_L', 'Leg_R', 'Tail',
-  'Props', 'Sign', 'Sign_Face', 'Bamboo', 'Laptop'];
+const NO_OUTLINE = new Set([
+  'Eye', 'Eye_Highlight', 'Eye_Iris', 'Blush', 'Pad', 'Mouth', 'Nose', 'Sign_Face', 'Laptop_Screen',
+  'Bamboo_Dark', 'Leaf', 'Skin_Dark', 'Teeth', 'Tongue', 'Banana_Dark', 'Banana_Flesh',
+  'Claw', 'Tiner_Label', 'Tiner_Cap', 'Fish_Dark', 'Nostril', 'Whisker', 'Grass_Dark',
+]);
+const NODES = [
+  'Panda', 'Gorilla', 'Eagle', 'Cow', 'Seal', 'Body', 'Head', 'Ear_L', 'Ear_R', 'Brow_L', 'Brow_R', 'EyePatch_L', 'EyePatch_R',
+  'Eyes_Open', 'Eyes_Closed', 'Eyes_Happy', 'Eyes_Dizzy', 'Nose', 'Mouth_Smile', 'Mouth_Open', 'Beak_Lower',
+  'Blush_L', 'Blush_R', 'NightCap', 'Arm_L', 'Arm_R', 'Hand_R_Socket', 'Leg_L', 'Leg_R', 'Tail',
+  'Props', 'Sign', 'Sign_Face', 'Bamboo', 'Banana', 'Fish', 'Tiner_Can', 'Grass', 'Milk', 'BeachBall', 'Laptop',
+];
 
 function gradientMap() {
   const data = new Uint8Array([150, 150, 150, 255, 215, 215, 215, 255, 255, 255, 255, 255]);
@@ -33,14 +40,17 @@ async function loadGlb(url) {
   return gltf.scene;
 }
 
-export async function loadPanda({ outline = true } = {}) {
+export async function loadCharacter(character = 'panda', { outline = true } = {}) {
+  const rootName = { gorilla: 'Gorilla', eagle: 'Eagle', cow: 'Cow', seal: 'Seal' }[character] || 'Panda';
+  const glbUrl = `app://pofuduk/assets/model/${character}.glb`;
   let root, source = 'glb';
   try {
-    root = await loadGlb('app://pofuduk/assets/model/panda.glb');
-    if (!root.getObjectByName('Panda') || !root.getObjectByName('Head')) throw new Error('contract mismatch');
+    root = await loadGlb(glbUrl);
+    if (!root.getObjectByName(rootName) || !root.getObjectByName('Head')) throw new Error('contract mismatch');
   } catch (e) {
-    console.warn('panda.glb unavailable, using procedural panda:', e?.message || e);
-    root = buildProceduralPanda(); source = 'procedural';
+    console.warn(`${character}.glb unavailable, using procedural ${character}:`, e?.message || e);
+    root = character === 'gorilla' ? buildProceduralGorilla() : character === 'eagle' ? buildProceduralEagle() : character === 'cow' ? buildProceduralCow() : character === 'seal' ? buildProceduralSeal() : buildProceduralPanda();
+    source = 'procedural';
   }
 
   const grad = gradientMap();
@@ -72,6 +82,8 @@ export async function loadPanda({ outline = true } = {}) {
 
   const n = {};
   for (const name of NODES) n[name] = root.getObjectByName(name) || null;
+  n.Character = n[rootName] || n.Panda || n.Gorilla || n.Eagle || n.Cow || n.Seal;
+  if (!n.Panda) n.Panda = n.Character;
   // The Sign_Face node may be a group with the mesh inside (Blender export) or the mesh itself.
   let faceMesh = n.Sign_Face;
   if (faceMesh && !faceMesh.isMesh) faceMesh.traverse(o => { if (o.isMesh && !o.userData.isOutline && !faceMesh.isMesh) faceMesh = o; });
@@ -82,8 +94,10 @@ export async function loadPanda({ outline = true } = {}) {
     const o = n[key]; if (!o) continue;
     o.userData.rest = { p: o.position.clone(), r: o.rotation.clone(), s: o.scale.clone() };
   }
-  return { root, nodes: n, source, outlineMat };
+  return { root, nodes: n, source, outlineMat, character };
 }
+
+export function loadPanda(opts) { return loadCharacter('panda', opts); }
 
 /** Canvas texture for the sign, redrawn per message. */
 export class SignTexture {

@@ -8,7 +8,7 @@
 import * as THREE from 'app://pofuduk/vendor/three/three.module.js';
 
 export const BRAND = 'mozaik_panda';
-const SLOT = { head: ['cap', 'crown', 'headphones', 'flower', 'bow', 'leaf'], face: ['glasses', 'sunglasses'], neck: ['scarf', 'bowtie'] };
+const SLOT = { head: ['lord_crown', 'cap', 'crown', 'headphones', 'flower', 'bow', 'leaf'], face: ['glasses', 'sunglasses'], neck: ['scarf', 'scarf_lord', 'scarf_ege', 'scarf_zephyr', 'bowtie', 'gold_chain'] };
 const OFF_S = 1.1, ON_S = 0.9;               // seconds to take an item off / put it back on
 const LIFT = 0.26;                           // how high an item is carried on the way
 
@@ -29,19 +29,30 @@ const ease = (k) => k * k * (3 - 2 * k);
 
 // "mozaik_panda" on a transparent canvas, cream letters with a dark rim so they read on a small
 // panda. mirror / flipY / shiftV adapt it to the surface's own UV directions.
-function lettering(w, h, { size, mirror = false, flipY = true, shiftV = 0, stroke = 0.2 }) {
+function lettering(w, h, { size, mirror = false, flipY = true, shiftV = 0, stroke = 0.2, word = BRAND }) {
   const c = document.createElement('canvas'); c.width = w; c.height = h;
   const g = c.getContext('2d');
   g.textAlign = 'center'; g.textBaseline = 'middle';
   let s = size; g.font = `900 ${s}px Nunito, sans-serif`;
-  while (g.measureText(BRAND).width > w * 0.92 && s > 12) { s -= 4; g.font = `900 ${s}px Nunito, sans-serif`; }
-  g.lineJoin = 'round'; g.lineWidth = Math.max(3, s * stroke); g.strokeStyle = 'rgba(70, 22, 34, 0.9)';
-  g.strokeText(BRAND, w / 2, h / 2); g.fillStyle = '#fff6e6'; g.fillText(BRAND, w / 2, h / 2);
+  while (g.measureText(word).width > w * 0.92 && s > 12) { s -= 4; g.font = `900 ${s}px Nunito, sans-serif`; }
+  g.lineJoin = 'round'; g.lineWidth = Math.max(3, s * stroke); g.strokeStyle = 'rgba(20, 20, 24, 0.95)';
+  g.strokeText(word, w / 2, h / 2); g.fillStyle = '#fff6e6'; g.fillText(word, w / 2, h / 2);
   const t = new THREE.CanvasTexture(c);
   t.colorSpace = THREE.SRGBColorSpace; t.anisotropy = 8; t.flipY = flipY;
   t.wrapS = t.wrapT = THREE.RepeatWrapping;
   if (mirror) { t.repeat.x = -1; t.offset.x = 1; }
   t.offset.y = shiftV;
+  return t;
+}
+function stripedScarfTex(cA = '#18191e', cB = '#f4f3ef') {
+  const c = document.createElement('canvas'); c.width = 512; c.height = 128;
+  const g = c.getContext('2d');
+  for (let i = 0; i < 16; i++) {
+    g.fillStyle = i % 2 === 0 ? cA : cB;
+    g.fillRect(i * 32, 0, 32, 128);
+  }
+  const t = new THREE.CanvasTexture(c);
+  t.colorSpace = THREE.SRGBColorSpace; t.wrapS = t.wrapT = THREE.RepeatWrapping;
   return t;
 }
 const letterMat = (map) => new THREE.MeshToonMaterial({ map, transparent: true, depthWrite: false, polygonOffset: true, polygonOffsetFactor: -2, polygonOffsetUnits: -2 });
@@ -82,6 +93,54 @@ const BUILD = {
     g.position.set(head.c.x + 0.04, head.c.y + head.r.y * 0.9, head.c.z - 0.02); g.rotation.set(-0.12, 0, -0.18);
     return { g, outline: [band], ground: { y: 0, tilt: [0, 0, 0] } };
   },
+  lord_crown(_, head, char = 'panda') {
+    const g = new THREE.Group();
+    const gold = toon(0xf5bf38, { side: THREE.DoubleSide });
+    const goldDark = toon(0xd99b1e);
+    const velvet = toon(0x8e1932);
+    const furTrim = toon(0xf9f5eb);
+    const isGorilla = char === 'gorilla';
+    // regal royal velvet dome inside the crown
+    const dome = new THREE.Mesh(new THREE.SphereGeometry(0.132, 24, 14, 0, Math.PI * 2, 0, Math.PI * 0.55), velvet);
+    dome.position.y = 0.036; dome.scale.set(1, 0.92, 1); g.add(dome);
+    // main heavy gold circlet + upper/lower molded gold rims
+    const band = new THREE.Mesh(new THREE.CylinderGeometry(0.148, 0.136, 0.072, 32, 1, true), gold);
+    band.position.y = 0.044; g.add(band);
+    const topRim = new THREE.Mesh(new THREE.TorusGeometry(0.147, 0.011, 10, 32), goldDark);
+    topRim.rotation.x = Math.PI / 2; topRim.position.y = 0.080; g.add(topRim);
+    const ermine = new THREE.Mesh(new THREE.TorusGeometry(0.138, 0.018, 10, 32), furTrim);
+    ermine.rotation.x = Math.PI / 2; ermine.position.y = 0.008; g.add(ermine);
+    // royal cross-arches + top imperial orb finial
+    for (const rotY of [0, Math.PI / 2]) {
+      const arch = new THREE.Mesh(new THREE.TorusGeometry(0.136, 0.011, 8, 28, Math.PI), goldDark);
+      arch.rotation.y = rotY; arch.position.y = 0.072; g.add(arch);
+    }
+    const finial = new THREE.Mesh(new THREE.SphereGeometry(0.025, 14, 10), gold);
+    finial.position.y = 0.215; g.add(finial);
+    const topGem = new THREE.Mesh(new THREE.OctahedronGeometry(0.017, 0), toon(0xe63553));
+    topGem.position.y = 0.245; g.add(topGem);
+    // 8 tall lordly spires + golden orb tips + alternating ruby/emerald/sapphire jewels
+    const jewelCols = [0xe63553, 0x3b78f0, 0x38b86b, 0x3b78f0];
+    for (let i = 0; i < 8; i++) {
+      const a = i / 8 * Math.PI * 2;
+      const front = i === 0;
+      const h = front ? 0.095 : i % 2 === 0 ? 0.078 : 0.060;
+      const spike = new THREE.Mesh(new THREE.ConeGeometry(front ? 0.030 : 0.024, h, 10), gold);
+      spike.position.set(Math.sin(a) * 0.145, 0.080 + h * 0.5, Math.cos(a) * 0.145);
+      spike.rotation.z = -Math.sin(a) * 0.12; spike.rotation.x = Math.cos(a) * 0.12;
+      g.add(spike);
+      const orb = new THREE.Mesh(new THREE.SphereGeometry(front ? 0.016 : 0.012, 10, 8), goldDark);
+      orb.position.set(Math.sin(a) * 0.154, 0.082 + h, Math.cos(a) * 0.154); g.add(orb);
+      const gem = new THREE.Mesh(new THREE.OctahedronGeometry(front ? 0.022 : 0.014, 0), toon(jewelCols[i % jewelCols.length]));
+      gem.position.set(Math.sin(a) * 0.148, 0.044, Math.cos(a) * 0.148); gem.scale.z = 0.65; g.add(gem);
+    }
+    g.position.set(head.c.x, head.c.y + head.r.y * (isGorilla ? 0.84 : char === 'eagle' ? 0.86 : char === 'cow' ? 0.84 : char === 'seal' ? 0.86 : 0.88), head.c.z - 0.01);
+    g.rotation.set(-0.08, 0, isGorilla ? -0.05 : -0.10);
+    if (char === 'eagle') g.scale.setScalar(0.84);
+    if (char === 'cow') g.scale.setScalar(0.82);
+    if (char === 'seal') g.scale.setScalar(0.88);
+    return { g, outline: [band, ermine], ground: { y: 0.01, tilt: [0.06, 0, -0.08] } };
+  },
   headphones(_, head) {
     const g = new THREE.Group(), band = toon(0x3a3a46), cup = toon(0x5b8def), pad = toon(0x2a2a33);
     const w = head.r.x + 0.02, arc = new THREE.Mesh(new THREE.TorusGeometry(1, 0.02, 8, 40, Math.PI), band);
@@ -117,51 +176,99 @@ const BUILD = {
     onHead(g, head, [0.12, 1, 0.08], -0.005); g.rotation.set(0, 0, -0.4);   // stands up from the crown
     return { g, outline: [], ground: { y: 0.008, tilt: [-Math.PI / 2, 0, 0.6] } };
   },
-  glasses(_, dark = false) {
+  glasses(_, dark = false, head, char = 'panda') {
     const g = new THREE.Group(), frame = toon(dark ? 0x22222a : 0x6b4a3a), lens = dark ? new THREE.MeshToonMaterial({ color: 0x1d1d26, transparent: true, opacity: 0.88 }) : null;
+    const isGorilla = char === 'gorilla', isEagle = char === 'eagle', isCow = char === 'cow', isSeal = char === 'seal';
+    const xPos = isGorilla || isEagle || isCow || isSeal ? 0.095 : 0.1;
+    const eyRot = isEagle ? 0.52 : isGorilla ? 0.32 : isCow ? 0.25 : isSeal ? 0.3 : 0.38;
     for (const s of [1, -1]) {
-      const eye = new THREE.Group(); eye.position.set(s * 0.1, 0, 0); eye.rotation.y = s * 0.38; g.add(eye);
+      const eye = new THREE.Group(); eye.position.set(s * xPos, 0, 0); eye.rotation.y = s * eyRot; g.add(eye);
       eye.add(new THREE.Mesh(new THREE.TorusGeometry(0.066, 0.011, 8, 28), frame));
       if (lens) eye.add(new THREE.Mesh(new THREE.CircleGeometry(0.064, 28), lens));
       const arm = new THREE.Mesh(new THREE.BoxGeometry(0.012, 0.012, 0.2), frame); arm.position.set(s * 0.2, 0.012, -0.1); arm.rotation.y = s * 0.28; g.add(arm);
     }
     const bridge = new THREE.Mesh(new THREE.TorusGeometry(0.03, 0.009, 6, 12, Math.PI), frame); bridge.position.set(0, 0.012, 0.022); g.add(bridge);
-    g.position.set(0, 0.21, 0.262);
+    g.position.set(0, isEagle ? 0.163 : isGorilla ? 0.228 : isCow ? 0.178 : isSeal ? 0.164 : 0.21, isEagle ? 0.174 : isGorilla ? 0.292 : isCow ? 0.218 : isSeal ? 0.212 : 0.262);
+    if (isEagle) g.scale.setScalar(0.86);
+    if (isCow || isSeal) g.scale.setScalar(0.92);
     return { g, outline: [], ground: { y: 0.075, tilt: [-0.15, 0, 0] } };
   },
-  sunglasses(text) { return BUILD.glasses(text, true); },
-  scarf(text) {
-    const g = new THREE.Group(), m = toon(0xe2556a);
-    const ring = new THREE.Mesh(new THREE.TorusGeometry(0.2, 0.045, 12, 40), m); ring.rotation.x = Math.PI / 2 - 0.15; ring.scale.set(1.05, 0.95, 1); g.add(ring);
-    const tail = new THREE.Mesh(new THREE.BoxGeometry(0.07, 0.15, 0.03), m); tail.position.set(0.1, -0.07, 0.17); tail.rotation.z = 0.2; g.add(tail);
-    if (text) {
-      // a slightly fatter piece of the same ring round the front, lettered along its outer side.
-      // Torus UVs: u counter-clockwise round the ring (right to left seen from the front), v
-      // round the tube starting at the outer side and going down there.
-      const arc = 2.5, band = new THREE.Mesh(new THREE.TorusGeometry(0.2, 0.0475, 16, 64, arc), letterMat(lettering(1024, 512, { size: 150, mirror: true, flipY: false, shiftV: 0.5 })));
+  sunglasses(text, head, char) { return BUILD.glasses(text, true, head, char); },
+  scarf(text, head, char = 'panda', style = false) {
+    const g = new THREE.Group();
+    const isGorilla = char === 'gorilla', isEagle = char === 'eagle', isCow = char === 'cow', isSeal = char === 'seal';
+    const scarfStyle = style === 'ege' || (style === false && isCow) ? 'ege'
+      : style === 'zephyr' || (style === false && isSeal) ? 'zephyr'
+      : style === true || style === 'lord' || (style === false && isEagle) ? 'lord'
+      : '';
+    const tex = scarfStyle === 'lord' ? stripedScarfTex('#18191e', '#f4f3ef')
+      : scarfStyle === 'ege' ? stripedScarfTex('#1e7a4c', '#f5f2ea')
+      : scarfStyle === 'zephyr' ? stripedScarfTex('#142c54', '#58bdf0')
+      : null;
+    const m = tex ? toon(0xffffff, { map: tex }) : toon(0xe2556a);
+    const r = isGorilla ? 0.216 : isEagle ? 0.155 : isCow ? 0.194 : isSeal ? 0.184 : 0.2;
+    const tube = isEagle ? 0.032 : isCow || isSeal ? 0.036 : 0.045;
+    const ring = new THREE.Mesh(new THREE.TorusGeometry(r, tube, 12, 40), m); ring.rotation.x = Math.PI / 2 - 0.15; ring.scale.set(isGorilla ? 1.1 : 1.05, 0.95, 1); g.add(ring);
+    const tailMat = scarfStyle === 'lord' ? toon(0x18191e) : scarfStyle === 'ege' ? toon(0x1e7a4c) : scarfStyle === 'zephyr' ? toon(0x142c54) : m;
+    const tail = new THREE.Mesh(new THREE.BoxGeometry(isEagle ? 0.052 : 0.068, isEagle ? 0.115 : 0.135, 0.024), tailMat);
+    tail.position.set(isEagle ? 0.082 : 0.1, -0.062, isEagle ? 0.142 : isGorilla ? 0.19 : 0.175); tail.rotation.z = 0.2; g.add(tail);
+    if (scarfStyle || text) {
+      const word = scarfStyle === 'lord' ? 'LORD' : scarfStyle === 'ege' ? 'EGE' : scarfStyle === 'zephyr' ? 'zephyrbabus' : BRAND;
+      const isLong = word.length > 7;
+      const arc = isLong ? 2.48 : 2.35;
+      const texW = isLong ? 1280 : 1024;
+      const sz = word === 'EGE' ? 250 : word === 'LORD' ? 235 : isLong ? 148 : 150;
+      const band = new THREE.Mesh(new THREE.TorusGeometry(r, tube + 0.0025, 16, 64, arc), letterMat(lettering(texW, 512, { size: sz, mirror: true, flipY: false, shiftV: 0.5, word })));
       band.rotation.z = Math.PI / 2 - arc / 2; band.renderOrder = 3; band.userData.lettering = true; ring.add(band);
     }
-    g.position.set(0, 0.3, 0);
+    g.position.set(0, isEagle ? 0.242 : isGorilla ? 0.295 : isCow ? 0.236 : isSeal ? 0.265 : 0.3, isEagle ? 0.018 : isGorilla ? 0.015 : isCow ? 0.032 : isSeal ? 0.02 : 0);
     return { g, outline: [ring, tail], ground: null };
   },
-  bowtie() {
+  scarf_lord(text, head, char = 'panda') { return BUILD.scarf(text, head, char, 'lord'); },
+  scarf_ege(text, head, char = 'cow') { return BUILD.scarf(text, head, char, 'ege'); },
+  scarf_zephyr(text, head, char = 'seal') { return BUILD.scarf(text, head, char, 'zephyr'); },
+  bowtie(text, head, char = 'panda') {
     const g = new THREE.Group(), m = toon(0x3b6fd4);
+    const isGorilla = char === 'gorilla';
     for (const s of [1, -1]) { const w = new THREE.Mesh(new THREE.ConeGeometry(0.048, 0.085, 16), m); w.rotation.z = s * Math.PI / 2; w.position.x = s * 0.043; w.scale.z = 0.6; g.add(w); }
     const knot = new THREE.Mesh(new THREE.SphereGeometry(0.024, 12, 10), toon(0x2d58ad)); knot.scale.z = 0.7; g.add(knot);
-    g.position.set(0, 0.27, 0.215); g.rotation.x = -0.15;
+    g.position.set(0, isGorilla ? 0.265 : 0.27, isGorilla ? 0.228 : 0.215); g.rotation.x = -0.15;
     return { g, outline: [], ground: null };
+  },
+  gold_chain(text, head, char = 'panda') {
+    const g = new THREE.Group(), gold = toon(0xf5bf38), darkGold = toon(0xd1941a);
+    const isGorilla = char === 'gorilla';
+    const r = isGorilla ? 0.218 : 0.198, sx = isGorilla ? 1.08 : 1.04, sz = 0.94, tilt = Math.PI / 2 - 0.26;
+    const ring = new THREE.Mesh(new THREE.TorusGeometry(r, 0.022, 10, 32), gold);
+    ring.rotation.x = tilt; ring.scale.set(sx, sz, 1); g.add(ring);
+    const links = 16;
+    for (let i = 0; i < links; i++) {
+      const a = i / links * Math.PI * 2;
+      const lx = Math.cos(a) * r * sx, ly = Math.sin(a) * r * sz;
+      const bead = new THREE.Mesh(new THREE.SphereGeometry(0.025, 10, 8), i % 2 ? gold : darkGold);
+      bead.position.set(lx, ly * Math.cos(tilt), ly * Math.sin(tilt));
+      g.add(bead);
+    }
+    const frontY = -r * sz * Math.cos(tilt), frontZ = r * sz * Math.sin(tilt);
+    const med = new THREE.Mesh(new THREE.CylinderGeometry(0.052, 0.052, 0.015, 20), gold);
+    med.rotation.x = Math.PI / 2 - 0.12; med.position.set(0, frontY - 0.048, frontZ + 0.014); g.add(med);
+    const gem = new THREE.Mesh(new THREE.OctahedronGeometry(0.024, 0), toon(0xe63553));
+    gem.position.set(0, frontY - 0.048, frontZ + 0.024); gem.scale.z = 0.55; g.add(gem);
+    g.position.set(0, isGorilla ? 0.295 : 0.295, isGorilla ? 0.018 : 0);
+    return { g, outline: [ring, med], ground: null };
   },
 };
 
-// The head as an ellipsoid in the Head node's space: the box of its biggest white-fur mesh (the
-// head itself; the muzzle is smaller). Both models (Blender's and the procedural one) fit.
+// The head as an ellipsoid in the Head node's space: the box of its biggest fur mesh (the
+// head itself; the muzzle is smaller). Both models (GLB and procedural) fit.
+const HEAD_MATS = new Set(['Fur_White', 'Fur_Dark', 'Feather_White', 'Coat_White', 'Seal_Silver']);
 function measureHead(head) {
   const box = new THREE.Box3(), best = { v: 0, box: null }, inv = new THREE.Matrix4();
   if (head) {
     head.updateWorldMatrix(true, true); inv.copy(head.matrixWorld).invert();
     head.traverse(o => {
-      if (!o.isMesh || o.userData.isOutline || o.material?.name !== 'Fur_White') return;
-      for (let p = o.parent; p && p !== head; p = p.parent) if (/^Ear_/.test(p.name)) return;
+      if (!o.isMesh || o.userData.isOutline || !HEAD_MATS.has(o.material?.name)) return;
+      for (let p = o.parent; p && p !== head; p = p.parent) if (/^(Ear|Brow)_/.test(p.name)) return;
       o.geometry.computeBoundingBox();
       box.copy(o.geometry.boundingBox).applyMatrix4(new THREE.Matrix4().multiplyMatrices(inv, o.matrixWorld));
       const s = box.getSize(new THREE.Vector3()), v = s.x * s.y * s.z;
@@ -173,10 +280,10 @@ function measureHead(head) {
 }
 
 export class Wardrobe {
-  /** nodes: the model's nodes (Head, Body, Panda); scene: where items lie when taken off;
+  /** nodes: the model's nodes (Head, Body, Panda/Gorilla); scene: where items lie when taken off;
    *  outlineMat: the model's outline material (its hull follows the outline setting) */
-  constructor({ nodes, scene, outlineMat }) {
-    this.N = nodes; this.scene = scene; this.outlineMat = outlineMat;
+  constructor({ nodes, scene, outlineMat, character = 'panda' }) {
+    this.N = nodes; this.scene = scene; this.outlineMat = outlineMat; this.character = character;
     this.items = {};          // slot -> { kind, group, anchor, ground, k, side }
     this.head = measureHead(nodes.Head);
     this.key = '';
@@ -206,7 +313,7 @@ export class Wardrobe {
   add(slot, kind, text) {
     const parent = slot === 'neck' ? this.N.Body : this.N.Head;
     if (!parent) return;
-    const { g, outline, ground } = BUILD[kind](text, this.head);
+    const { g, outline, ground } = BUILD[kind](text, this.head, this.character);
     g.name = `Accessory_${kind}`;
     for (const o of outline) if (this.outlineMat) {
       const hull = new THREE.Mesh(o.geometry, this.outlineMat);

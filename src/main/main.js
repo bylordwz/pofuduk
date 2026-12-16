@@ -85,7 +85,7 @@ let settings, win, agent, tray, awareness, updater;
 const timers = new Set();
 
 // ---- helpers -------------------------------------------------------------------------
-function petSend(msg) { win?.pet?.webContents.send('pet:command', msg); }
+function petSend(msg, target) { win?.sendPet(target, msg); }
 function iconFile(name) {
   for (const dir of [ICON_DIR, settings && path.join(settings.dir, 'icons')]) { if (!dir) continue; const f = path.join(dir, name); if (fs.existsSync(f)) return f; }
   return undefined;
@@ -109,7 +109,15 @@ function systemNotify(title, body, onClick) {
   n.show();
 }
 
-function pandaAction(action) { petSend({ type: 'action', action }); }
+function pandaAction(action, target) {
+  if (action === 'kidnap') { win.kidnapPet(); return; }
+  if (action === 'fly' && (!target || target === 'both' || target === 'eagle')) {
+    const eagle = win.pets.get('eagle');
+    if (eagle && !eagle.win.isDestroyed()) { eagle.flyTo(); if (target === 'eagle') return; }
+  }
+  petSend({ type: 'action', action }, target);
+}
+function setCharacterEnabled(id, on) { settings.set({ characters: { [id]: { enabled: !!on } } }); }
 
 function setTimer(sec, message) {
   const t = setTimeout(() => {
@@ -178,10 +186,20 @@ function updateItem() {
 // Both menus are Pofuduk's own pop-up (src/main/menu.js), not the OS menu.
 function trayMenu() {
   const s = settings.get();
+  const c = s.characters || {};
+  const pandaOn = c.panda?.enabled !== false;
+  const gorillaOn = c.gorilla?.enabled !== false;
+  const eagleOn = c.eagle?.enabled !== false;
+  const cowOn = c.cow?.enabled !== false;
+  const sealOn = c.seal?.enabled !== false;
   return [
     { type: 'header', label: s.general.name, hint: agent?.isBusy() ? 'çalışıyor…' : 'hazır' },
     { label: 'Sohbeti aç', icon: 'chat', click: () => win.openChat() },
-    { label: win?.pet?.isVisible() ? 'Pandayı gizle' : 'Pandayı göster', icon: win?.pet?.isVisible() ? 'hide' : 'show', click: () => togglePet() },
+    { label: `Panda (${c.panda?.name || 'Pofuduk'})`, icon: pandaOn ? 'show' : 'hide', checked: pandaOn, click: (on) => setCharacterEnabled('panda', on) },
+    { label: `Goril (${c.gorilla?.name || 'Goril'})`, icon: gorillaOn ? 'show' : 'hide', checked: gorillaOn, click: (on) => setCharacterEnabled('gorilla', on) },
+    { label: `Kara Kartal (${c.eagle?.name || 'Kara Kartal'})`, icon: eagleOn ? 'show' : 'hide', checked: eagleOn, click: (on) => setCharacterEnabled('eagle', on) },
+    { label: `İnek (${c.cow?.name || 'İnek'})`, icon: cowOn ? 'show' : 'hide', checked: cowOn, click: (on) => setCharacterEnabled('cow', on) },
+    { label: `Fok Balığı (${c.seal?.name || 'Fok Balığı'})`, icon: sealOn ? 'show' : 'hide', checked: sealOn, click: (on) => setCharacterEnabled('seal', on) },
     { type: 'separator' },
     { label: 'Sesler', icon: 'sound', checked: !!s.sounds.enabled, click: (on) => settings.set({ sounds: { enabled: on } }) },
     { label: 'Ekranda dolaşsın', icon: 'wander', checked: !!s.behavior.wander, click: (on) => settings.set({ behavior: { wander: on } }) },
@@ -244,38 +262,85 @@ function createTray() {
 
 let hideTimer = null;
 function togglePet(force) {
-  if (!win.pet) return;
-  const show = force ?? !win.pet.isVisible();
+  const s = settings.get();
+  const anyOn = ['panda', 'gorilla', 'eagle', 'cow', 'seal'].some(id => s.characters?.[id]?.enabled !== false);
+  const show = force ?? !anyOn;
   clearTimeout(hideTimer);
-  if (show) win.pet.showInactive(); else win.pet.hide();
+  if (show) {
+    if (!anyOn) settings.set({ characters: { panda: { enabled: true }, gorilla: { enabled: true }, eagle: { enabled: true }, cow: { enabled: true }, seal: { enabled: true } } });
+    for (const p of win.pets.values()) if (p.win && !p.win.isDestroyed()) p.win.showInactive();
+  } else {
+    for (const p of win.pets.values()) if (p.win && !p.win.isDestroyed()) p.win.hide();
+  }
   refreshTray();
 }
-function hideFor(minutes) {
+function hideFor(minutes, charId) {
+  if (charId && minutes === 0) { setCharacterEnabled(charId, false); return; }
   togglePet(false);
   if (minutes) hideTimer = setTimeout(() => togglePet(true), minutes * 60000);
 }
 
-function petMenu() {
+function petMenu(charId = 'panda') {
   const s = settings.get();
+  const c = s.characters || {};
+  const isGorilla = charId === 'gorilla', isEagle = charId === 'eagle', isCow = charId === 'cow', isSeal = charId === 'seal';
+  const act = (a) => pandaAction(a, charId);
+  const pandaOn = c.panda?.enabled !== false;
+  const gorillaOn = c.gorilla?.enabled !== false;
+  const eagleOn = c.eagle?.enabled !== false;
+  const cowOn = c.cow?.enabled !== false;
+  const sealOn = c.seal?.enabled !== false;
+  const closeName = isGorilla ? 'Gorili' : isEagle ? 'Kartalı' : isCow ? 'İneği' : isSeal ? 'Foku' : 'Pandayı';
   return [
     { label: 'Sohbet et', icon: 'chat', click: () => win.openChat() },
     { label: 'Oyna', icon: 'play', sub: [
-      { label: 'Dans et', icon: 'dance', click: () => pandaAction('dance') },
-      { label: 'El salla', icon: 'wave', click: () => pandaAction('wave') },
-      { label: 'Zıpla', icon: 'jump', click: () => pandaAction('jump') },
-      { label: 'Bambu ye', icon: 'bamboo', click: () => pandaAction('eat') },
-      { label: 'Kendi etrafında dön', icon: 'spin', click: () => pandaAction('spin') },
-      { label: 'Yürüyüşe çık', icon: 'walk', click: () => pandaAction('walk') },
-      { label: 'Bir kenara otur', icon: 'sit', click: () => pandaAction('sit') },
-      { label: 'Uyu', icon: 'sleep', click: () => pandaAction('sleep') },
-      { label: 'Uyan', icon: 'sun', click: () => pandaAction('wake') },
+      { label: 'Dans et', icon: 'dance', click: () => act('dance') },
+      { label: 'El salla', icon: 'wave', click: () => act('wave') },
+      { label: 'Zıpla', icon: 'jump', click: () => act('jump') },
+      { label: 'Ekrana vur (Cam kır!)', icon: 'crack', click: () => act('crack') },
+      ...(isGorilla ? [
+        { label: 'Göğsüne vur', icon: 'beat', click: () => act('beat') },
+        { label: 'Kral kükremesi', icon: 'roar', click: () => act('roar') },
+        { label: 'Kas göster', icon: 'flex', click: () => act('flex') },
+        { label: 'Yeri yumrukla', icon: 'pound', click: () => act('pound') },
+        { label: 'Muz ye', icon: 'bamboo', click: () => act('eat') },
+      ] : isEagle ? [
+        { label: 'Uçuşa çık', icon: 'fly', click: () => win.pets.get('eagle')?.flyTo(Math.random() < 0.5 ? -1 : 1, 420) },
+        { label: 'Kartal çığlığı', icon: 'screech', click: () => act('screech') },
+        { label: 'Tiner çek (şaka)', icon: 'tiner', click: () => act('tiner') },
+        { label: 'Panda / Goril kaçır!', icon: 'kidnap', click: () => win.kidnapPet() },
+        { label: 'Balık ye', icon: 'bamboo', click: () => act('eat') },
+      ] : isCow ? [
+        { label: 'Mööö (Böğür)', icon: 'moo', click: () => act('moo') },
+        { label: 'Çimen otla', icon: 'graze', click: () => act('graze') },
+        { label: 'Süt saati', icon: 'milk', click: () => act('milk') },
+        { label: 'Ot ye', icon: 'bamboo', click: () => act('eat') },
+      ] : isSeal ? [
+        { label: 'Palet çırp (Alkış)', icon: 'clap', click: () => act('clap') },
+        { label: 'Burunda top dengele', icon: 'balance', click: () => act('balance') },
+        { label: 'Göbek üstü kay', icon: 'slide', click: () => act('slide') },
+        { label: 'Balık ye', icon: 'bamboo', click: () => act('eat') },
+      ] : [
+        { label: 'Bambu ye', icon: 'bamboo', click: () => act('eat') },
+      ]),
+      { label: 'Kendi etrafında dön', icon: 'spin', click: () => act('spin') },
+      { label: 'Yürüyüşe çık', icon: 'walk', click: () => act('walk') },
+      { label: 'Bir kenara otur', icon: 'sit', click: () => act('sit') },
+      { label: 'Uyu', icon: 'sleep', click: () => act('sleep') },
+      { label: 'Uyan', icon: 'sun', click: () => act('wake') },
       ...(s.behavior.games !== false ? [
         { type: 'separator' },
-        { label: 'Oyun: Top sektirme', icon: 'ball', click: () => pandaAction('game:ball') },
-        { label: 'Oyun: Kuş avı', icon: 'bird', click: () => pandaAction('game:birds') },
-        { label: 'Oyun: Ce-ee', icon: 'peek', click: () => pandaAction('game:peek') },
+        { label: 'Oyun: Top sektirme', icon: 'ball', click: () => act('game:ball') },
+        { label: 'Oyun: Kuş avı', icon: 'bird', click: () => act('game:birds') },
+        { label: 'Oyun: Ce-ee', icon: 'peek', click: () => act('game:peek') },
       ] : []),
     ] },
+    { type: 'separator' },
+    { label: `Panda (${c.panda?.name || 'Pofuduk'})`, icon: pandaOn ? 'show' : 'hide', checked: pandaOn, click: (on) => setCharacterEnabled('panda', on) },
+    { label: `Goril (${c.gorilla?.name || 'Goril'})`, icon: gorillaOn ? 'show' : 'hide', checked: gorillaOn, click: (on) => setCharacterEnabled('gorilla', on) },
+    { label: `Kara Kartal (${c.eagle?.name || 'Kara Kartal'})`, icon: eagleOn ? 'show' : 'hide', checked: eagleOn, click: (on) => setCharacterEnabled('eagle', on) },
+    { label: `İnek (${c.cow?.name || 'İnek'})`, icon: cowOn ? 'show' : 'hide', checked: cowOn, click: (on) => setCharacterEnabled('cow', on) },
+    { label: `Fok Balığı (${c.seal?.name || 'Fok Balığı'})`, icon: sealOn ? 'show' : 'hide', checked: sealOn, click: (on) => setCharacterEnabled('seal', on) },
     { type: 'separator' },
     { label: 'Ekranda dolaşsın', icon: 'wander', checked: !!s.behavior.wander, click: (on) => settings.set({ behavior: { wander: on } }) },
     { label: 'Yerçekimi', icon: 'gravity', checked: !!s.behavior.gravity, click: (on) => settings.set({ behavior: { gravity: on } }) },
@@ -283,7 +348,7 @@ function petMenu() {
     { label: 'Bir süre gizle', icon: 'clock', sub: [
       { label: '15 dakika', icon: 'clock', click: () => hideFor(15) },
       { label: '1 saat', icon: 'clock', click: () => hideFor(60) },
-      { label: 'Ben açana kadar', hint: 'tepsi simgesinden', icon: 'hide', click: () => hideFor(0) },
+      { label: `${closeName} kapat`, hint: 'tepsiden açabilirsin', icon: 'hide', click: () => hideFor(0, charId) },
     ] },
     { type: 'separator' },
     ...(agent.isBusy() ? [{ label: 'Görevi durdur', icon: 'stop', click: () => agent.stop() }, { type: 'separator' }] : []),
@@ -312,7 +377,7 @@ function handleArgv(argv) {
 
 // ---- IPC ------------------------------------------------------------------------------------
 const ACCESS = {
-  pet: new Set(['app:state', 'pet:drag-start', 'pet:drag-move', 'pet:drag-end', 'pet:walk', 'pet:stop-walk', 'pet:visit', 'pet:hop-down', 'pet:menu', 'pet:open-chat', 'pet:shape', 'pet:input', 'pet:debug-shapes', 'pet:debug-tray-at', 'pet:hit', 'voice:speak', 'sound:custom', 'pet:icon']),
+  pet: new Set(['app:state', 'pet:drag-start', 'pet:drag-move', 'pet:drag-end', 'pet:walk', 'pet:stop-walk', 'pet:fly', 'pet:kidnap', 'pet:visit', 'pet:hop-down', 'pet:menu', 'pet:open-chat', 'pet:shape', 'pet:input', 'pet:debug-shapes', 'pet:debug-tray-at', 'pet:hit', 'voice:speak', 'sound:custom', 'pet:icon']),
   chat: new Set(['app:state', 'win:close', 'win:minimize', 'setup:claude', 'chat:send', 'chat:stop', 'chat:new', 'chat:transcript', 'chat:approve', 'chat:set-active', 'chat:pin', 'voice:transcribe', 'voice:speak', 'open:settings', 'pet:action', 'chat:open-link', 'settings:models']),
   settings: new Set(['app:state', 'win:close', 'win:minimize', 'setup:claude', 'update:check', 'update:install', 'settings:set', 'settings:set-secret', 'settings:models', 'settings:cli-status', 'settings:audit', 'settings:pick-file', 'settings:pick-folder', 'settings:desktop', 'settings:open-data', 'settings:whisper', 'settings:test-sound', 'pet:action', 'settings:reset-position', 'awareness:status', 'awareness:test']),
   banner: new Set(['banner:click', 'banner:done', 'banner:hit', 'banner:input']),
@@ -358,16 +423,20 @@ function registerIpc() {
   handle('win:close', ({ sender }) => { require('electron').BrowserWindow.fromWebContents(sender)?.close(); });
   handle('win:minimize', ({ sender }) => { require('electron').BrowserWindow.fromWebContents(sender)?.minimize(); });
 
-  handle('pet:drag-start', (_, ox, oy) => win.dragStart(num(ox), num(oy)));
-  handle('pet:drag-move', (_, sx, sy) => win.dragMove(num(sx), num(sy)));
-  handle('pet:drag-end', (_, vx) => win.dragEnd(num(vx)));
-  handle('pet:walk', (_, dir, dist, explicit) => win.walkTo(Math.sign(num(dir)) || 1, Math.min(Math.max(num(dist), 40), 900), explicit === true));
-  handle('pet:stop-walk', () => win.stopWalk());
-  handle('pet:visit', (_, explicit) => win.visitWindow(explicit === true));
-  handle('pet:hop-down', () => win.hopDown());
-  handle('pet:menu', (_, at) => {
+  handle('pet:drag-start', ({ sender }, ox, oy) => win.petOf(sender)?.dragStart(num(ox), num(oy)));
+  handle('pet:drag-move', ({ sender }, sx, sy) => win.petOf(sender)?.dragMove(num(sx), num(sy)));
+  handle('pet:drag-end', ({ sender }, vx) => win.petOf(sender)?.dragEnd(num(vx)));
+  handle('pet:walk', ({ sender }, dir, dist, explicit) => win.petOf(sender)?.walkTo(Math.sign(num(dir)) || 1, Math.min(Math.max(num(dist), 40), 900), explicit === true));
+  handle('pet:stop-walk', ({ sender }) => win.petOf(sender)?.stopWalk());
+  handle('pet:fly', ({ sender }, dir, dist) => win.petOf(sender)?.flyTo(Math.sign(num(dir)) || 1, Math.min(Math.max(num(dist), 80), 900)));
+  handle('pet:kidnap', (_, target) => win.kidnapPet(target ? String(target) : undefined));
+  handle('pet:visit', ({ sender }, explicit) => win.petOf(sender)?.visitWindow(explicit === true));
+  handle('pet:hop-down', ({ sender }) => win.petOf(sender)?.hopDown());
+  handle('pet:menu', ({ sender }, at) => {
+    const petCtrl = win.petOf(sender);
+    const charId = petCtrl?.id || 'panda';
     const p = at && Number.isFinite(at.x) && Number.isFinite(at.y) ? { x: at.x, y: at.y } : screen.getCursorScreenPoint();
-    win.menu.show(petMenu, { x: p.x + 2, y: p.y + 2, anchor: { x: p.x, y: p.y, width: 0, height: 0 } });
+    win.menu.show(() => petMenu(charId), { x: p.x + 2, y: p.y + 2, anchor: { x: p.x, y: p.y, width: 0, height: 0 } });
   });
   handle('menu:model', () => win.menu.model());
   handle('menu:pick', (_, id) => win.menu.pick(String(id)));
@@ -375,20 +444,29 @@ function registerIpc() {
   handle('menu:close', () => win.menu.close());
   handle('pet:open-chat', () => win.openChat());
   // Linux/X11: the window's shape decides where clicks land. Windows and macOS: the window
-  // ignores the mouse (moves are still forwarded) except while the pointer is over the panda.
-  handle('pet:hit', (_, inside) => { if (process.env.POFUDUK_DEBUG) console.log('[pet:hit]', inside === true); win.setPetInteractive(inside === true); });
-  handle('pet:shape', (_, rects) => {
-    if (!PLATFORM.IS_LINUX || !Array.isArray(rects) || rects.length > 8) return;
-    const [w, h] = win.pet.getSize();
+  // ignores the mouse (moves are still forwarded) except while the pointer is over the pet.
+  handle('pet:hit', ({ sender }, inside) => { if (process.env.POFUDUK_DEBUG) console.log('[pet:hit]', inside === true); win.petOf(sender)?.setPetInteractive(inside === true); });
+  handle('pet:shape', ({ sender }, rects) => {
+    const petCtrl = win.petOf(sender);
+    if (!PLATFORM.IS_LINUX || !petCtrl?.win || !Array.isArray(rects) || rects.length > 8) return;
+    const [w, h] = petCtrl.win.getSize();
     const clean = rects.map(r => ({ x: Math.max(0, Math.round(num(r.x))), y: Math.max(0, Math.round(num(r.y))), width: Math.round(num(r.width)), height: Math.round(num(r.height)) }))
       .filter(r => r.width > 0 && r.height > 0).map(r => ({ ...r, width: Math.min(r.width, w - r.x), height: Math.min(r.height, h - r.y) }));
-    const L = win.layout();
-    win.pet.setShape(clean.length ? clean : [{ x: L.px, y: L.pt, width: L.bw, height: L.bh }]);
+    const L = petCtrl.layout();
+    petCtrl.win.setShape(clean.length ? clean : [{ x: L.px, y: L.pt, width: L.bw, height: L.bh }]);
   });
-  handle('pet:input', (_, m) => win.setPetInput(m));
-  if (process.env.POFUDUK_DEBUG) handle('pet:debug-shapes', () => win.petShapes());
+  handle('pet:input', ({ sender }, m) => win.petOf(sender)?.setPetInput(m));
+  if (process.env.POFUDUK_DEBUG) handle('pet:debug-shapes', ({ sender }) => win.petOf(sender)?.petShapes());
   if (process.env.POFUDUK_DEBUG) handle('pet:debug-tray-at', (_, p) => placeTrayMenu({ x: num(p?.x), y: num(p?.y) }));
-  handle('pet:action', (_, action) => pandaAction(String(action)));
+  handle('pet:action', (_, action, target) => {
+    const a = String(action);
+    if (a === 'kidnap') return win.kidnapPet(target && target !== 'both' ? String(target) : undefined);
+    if (a === 'fly' && (!target || target === 'eagle' || target === 'both')) {
+      const ok = win.pets.get('eagle')?.flyTo(Math.random() < 0.5 ? -1 : 1, 420);
+      if (ok) return true;
+    }
+    pandaAction(a, target ? String(target) : undefined);
+  });
   handle('pet:icon', (_, dataUrl) => saveGeneratedIcon(dataUrl));
   handle('awareness:status', () => awareness.status());
   handle('awareness:test', (_, what) => awareness.test(what === 'usage' ? 'usage' : 'chatter'));
@@ -467,10 +545,14 @@ function registerIpc() {
   });
   handle('settings:open-data', () => shell.openPath(settings.dir));
   handle('settings:whisper', () => voice.sttUrl(settings));
-  handle('settings:test-sound', (_, name) => petSend({ type: 'sound', name: String(name), force: true }));
-  handle('settings:reset-position', () => {
-    win.stopWalk(); win.stopFall(); win.stopLeap(); win.leaveSeat();
-    win.setPetPos(...win.homePos()); win.savePetPos();
+  handle('settings:test-sound', (_, name) => win.primaryPetCtrl()?.sendCommand({ type: 'sound', name: String(name), force: true }));
+  handle('settings:reset-position', (_, charId) => {
+    const list = charId && win.petCtrl(charId) ? [win.petCtrl(charId)] : [...win.pets.values()];
+    for (const p of list) {
+      if (!p.win || p.win.isDestroyed()) continue;
+      p.stopWalk(); p.stopFall(); p.stopLeap(); p.leaveSeat();
+      p.setPetPos(...p.homePos()); p.savePetPos();
+    }
   });
 
   handle('banner:click', () => { win.hideBanner(); win.openChat(); });
@@ -513,15 +595,16 @@ app.whenReady().then(() => {
   });
   session.defaultSession.setPermissionCheckHandler((wc, permission) => permission === 'media' && win?.kindOf(wc) === 'chat');
 
+  let argvHandled = false;
   protocolMod.addMount('data-icons/', path.join(settings.dir, 'icons'));
-  win = new Windows({ settings, onPetReady: () => {
-    handleArgv(process.argv);
-    if (!iconFile('tray-22.png')) setTimeout(() => petSend({ type: 'make-icon' }), 2500);
+  win = new Windows({ settings, onPetReady: (ctrl) => {
+    if (!argvHandled) { argvHandled = true; handleArgv(process.argv); }
+    if (ctrl?.id === 'panda' && !iconFile('tray-22.png')) setTimeout(() => ctrl.sendCommand({ type: 'make-icon' }), 2500);
   } });
   win.iconPath = iconFile('icon-256.png');
   win.desk.probe().catch(() => {});        // does this desktop say where windows are? (one quick look)
   if (SMOKE) smokeCheck();
-  awareness = new Awareness({ settings, dir: settings.dir, petSend, systemNotify, isPetVisible: () => !!win.pet?.isVisible(), openChat: () => win.openChat() });
+  awareness = new Awareness({ settings, dir: settings.dir, petSend, systemNotify, isPetVisible: () => win.anyPetVisible(), openChat: () => win.openChat() });
   agent = new Agent({ settings, hooks: { notify: (t, b) => { systemNotify(t, b, () => win.openChat()); petSend({ type: 'say', text: t }); }, setTimer, pandaAction, awareness } });
   agent.on('event', onAgentEvent);
 
@@ -530,7 +613,7 @@ app.whenReady().then(() => {
     onChange: (state) => { win.broadcast('update:state', state); refreshTray(); },
   });
   registerIpc();
-  win.createPet();
+  win.syncPets();
   createTray();
   registerShortcut();
   if (!SMOKE) awareness.apply(settings.get());
@@ -540,12 +623,39 @@ app.whenReady().then(() => {
   settings.on('change', (data, before) => {
     win.broadcast('settings:changed', settings.publicView());
     refreshTray();
+    if (data.characters?.panda?.enabled !== before.characters?.panda?.enabled ||
+        data.characters?.gorilla?.enabled !== before.characters?.gorilla?.enabled ||
+        data.characters?.eagle?.enabled !== before.characters?.eagle?.enabled ||
+        data.characters?.cow?.enabled !== before.characters?.cow?.enabled ||
+        data.characters?.seal?.enabled !== before.characters?.seal?.enabled) {
+      win.syncPets();
+    }
     if (data.general.scale !== before.general.scale) win.resizePet();
+    if (data.characters?.panda?.scale !== before.characters?.panda?.scale) win.resizePet('panda');
+    if (data.characters?.gorilla?.scale !== before.characters?.gorilla?.scale) win.resizePet('gorilla');
+    if (data.characters?.eagle?.scale !== before.characters?.eagle?.scale) win.resizePet('eagle');
+    if (data.characters?.cow?.scale !== before.characters?.cow?.scale) win.resizePet('cow');
+    if (data.characters?.seal?.scale !== before.characters?.seal?.scale) win.resizePet('seal');
     if (data.general.alwaysOnTop !== before.general.alwaysOnTop) win.setPetOnTop(data.general.alwaysOnTop);
     if (data.general.shortcutChat !== before.general.shortcutChat) registerShortcut();
     if (JSON.stringify(data.awareness) !== JSON.stringify(before.awareness)) awareness.apply(data);
     if (!SMOKE && data.updates?.check !== before.updates?.check) updater.start();
   });
+
+  // Periodic Eagle swoop-and-carry: moderately rare (every ~95-190 s) when Eagle and a victim are visible
+  if (!SMOKE) {
+    const scheduleKidnap = () => {
+      const waitMs = (95 + Math.random() * 95) * 1000;
+      setTimeout(() => {
+        try {
+          const s = settings.get();
+          if (s.behavior?.eagleKidnap !== false && !win.chatIsActive()) win.kidnapPet();
+        } catch {}
+        scheduleKidnap();
+      }, waitMs);
+    };
+    scheduleKidnap();
+  }
 });
 
 // ---- --smoke -------------------------------------------------------------------------------
@@ -572,12 +682,17 @@ function smokeCheck() {
   setTimeout(() => finish(false, { reason: 'timeout' }), 90000);
   (async () => {
     await wait(1500);
-    const pet = await until(async () => {
-      const r = await win?.pet?.webContents.executeJavaScript(`(() => { const p = window.__pofuduk; const c = document.querySelector('canvas');
-        return { frames: p ? p.frames() : 0, model: p ? p.source : null, webgl: !!(c && (c.getContext('webgl2') || c.getContext('webgl'))),
+    const readPet = (w) => until(async () => {
+      const r = await w?.webContents.executeJavaScript(`(() => { const p = window.__pofuduk; const c = document.querySelector('canvas');
+        return { char: p ? p.char : null, frames: p ? p.frames() : 0, model: p ? p.source : null, webgl: !!(c && (c.getContext('webgl2') || c.getContext('webgl'))),
           bg: [document.documentElement, document.body].map(e => getComputedStyle(e).backgroundColor) }; })()`);
       return r && r.frames >= 3 && r.webgl ? r : null;
     }, 45000);
+    const pet = await readPet(win.pets.get('panda')?.win);
+    const gorilla = win.pets.get('gorilla')?.win ? await readPet(win.pets.get('gorilla')?.win) : null;
+    const eagle = win.pets.get('eagle')?.win ? await readPet(win.pets.get('eagle')?.win) : null;
+    const cow = win.pets.get('cow')?.win ? await readPet(win.pets.get('cow')?.win) : null;
+    const seal = win.pets.get('seal')?.win ? await readPet(win.pets.get('seal')?.win) : null;
     if (!pet) return finish(false, { reason: 'the pet did not draw', misses: protocolMod.misses });
     win.openSettings(); win.openChat({ focus: false });
     const settingsPage = await page(() => win.settingsWin, '#page .card');
@@ -586,6 +701,10 @@ function smokeCheck() {
     const top = await awareness.system.top();
     const checks = {
       model: pet.model === 'glb',
+      gorillaModel: !win.pets.get('gorilla')?.win || gorilla?.model === 'glb',
+      eagleModel: !win.pets.get('eagle')?.win || eagle?.model === 'glb',
+      cowModel: !win.pets.get('cow')?.win || cow?.model === 'glb',
+      sealModel: !win.pets.get('seal')?.win || seal?.model === 'glb',
       settings: !!settingsPage?.fonts.includes('Nunito'),
       chat: !!chatPage?.fonts.includes('Nunito'),
       shell: sh.code === 0 && sh.stdout.includes('pofuduk-ok'),
@@ -596,7 +715,7 @@ function smokeCheck() {
       transparent: pet.bg.every(c => c === 'rgba(0, 0, 0, 0)'),
       opaque: !PLATFORM.IS_WIN || [settingsPage?.bg, chatPage?.bg].every(c => c && c !== 'rgba(0, 0, 0, 0)'),
     };
-    finish(Object.values(checks).every(Boolean), { checks, pet, frames: { settings: settingsPage?.bg, chat: chatPage?.bg }, shell: { code: sh.code, out: sh.stdout.trim().slice(0, 60), err: sh.stderr.trim().slice(0, 200) }, top: top.split('\n').slice(0, 4), misses: protocolMod.misses });
+    finish(Object.values(checks).every(Boolean), { checks, pet, gorilla, eagle, cow, seal, frames: { settings: settingsPage?.bg, chat: chatPage?.bg }, shell: { code: sh.code, out: sh.stdout.trim().slice(0, 60), err: sh.stderr.trim().slice(0, 200) }, top: top.split('\n').slice(0, 4), misses: protocolMod.misses });
   })().catch(e => finish(false, { reason: e.message }));
 }
 

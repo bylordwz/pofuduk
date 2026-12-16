@@ -360,10 +360,13 @@ const TOOLS = [
   },
   {
     name: 'panda_action', risk: 'internal',
-    description: 'Pandanın (senin) ekranda bir hareket yapmasını sağlar: wave (el salla), dance (dans), jump (zıpla), spin (dön), sleep (uyu), wake (uyan), eat (bambu ye), walk (yürüyüşe çık), celebrate (kutla), think (düşün), sit (bir pencerenin ya da alttaki panelin kenarına oturup ayak salla; yakınında yoksa bir pencerenin üstüne zıplar).',
-    schema: S({ action: { type: 'string', enum: ['wave', 'dance', 'jump', 'spin', 'sleep', 'wake', 'eat', 'walk', 'celebrate', 'think', 'sit'] } }, ['action']),
-    describe: (i) => ({ title: 'Panda hareketi', code: i.action }),
-    async run(i, ctx) { ctx.pandaAction(i.action); return { text: `Yapıldı: ${i.action}` }; },
+    description: 'Karakterlerin (Panda, Goril, Kara Kartal, İnek ve/veya Fok Balığı) ekranda bir hareket yapmasını sağlar: wave (el salla), dance (dans), jump (zıpla), crack (ekrana vurup cam kır), spin (dön), beat/roar/flex/pound (goril), fly/screech/tiner/kidnap (kartal), moo/graze/milk (inek), clap/balance/slide (fok), sleep, wake, eat, walk, celebrate, think, sit.',
+    schema: S({
+      action: { type: 'string', enum: ['wave', 'dance', 'jump', 'crack', 'spin', 'beat', 'roar', 'flex', 'pound', 'fly', 'screech', 'tiner', 'kidnap', 'moo', 'graze', 'milk', 'clap', 'balance', 'slide', 'sleep', 'wake', 'eat', 'walk', 'celebrate', 'think', 'sit'] },
+      character: { type: 'string', enum: ['panda', 'gorilla', 'eagle', 'cow', 'seal', 'both'], description: 'Hangi karakter yapsın? Varsayılan: both (açık olanlar).' },
+    }, ['action']),
+    describe: (i) => ({ title: 'Karakter hareketi', code: i.character ? `${i.character}: ${i.action}` : i.action }),
+    async run(i, ctx) { ctx.pandaAction(i.action, i.character || 'both'); return { text: `Yapıldı: ${i.action}` }; },
   },
 ];
 

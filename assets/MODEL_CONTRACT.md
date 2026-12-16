@@ -7,6 +7,10 @@ and the renderer.
 ## Output
 
 - `assets/model/panda.glb` (glTF binary, Y-up, metres, no embedded camera/lights)
+- `assets/model/gorilla.glb` (glTF binary, Y-up, metres, no embedded camera/lights; root node `Gorilla`, optional `Brow_L`/`Brow_R` under `Head`, and `Banana` under `Props`)
+- `assets/model/eagle.glb` (glTF binary, Y-up, metres, no embedded camera/lights; root node `Eagle`, `Brow_L`/`Brow_R` and `Beak_Lower` under `Head`, `Fish` and `Tiner_Can` under `Props`)
+- `assets/model/cow.glb` (glTF binary, Y-up, metres, no embedded camera/lights; root node `Cow`, `Grass` and `Milk` under `Props`)
+- `assets/model/seal.glb` (glTF binary, Y-up, metres, no embedded camera/lights; root node `Seal`, `Fish` and `BeachBall` under `Props`)
 - Panda sits on the ground: feet bottom at y = 0, ear tops at y ≈ 1.0. Centered on x = 0, z ≈ 0.
 - Faces **+Z** in glTF (in Blender: faces **-Y**, i.e. the face is seen in Front view / numpad 1).
 - Total < 30k triangles. Smooth shading. Modifiers applied.

@@ -1,0 +1,226 @@
+# Tries the two ways to install Pofuduk on Windows without a browser download, against a published
+# release, on GitHub's Windows machines: the one-line PowerShell install (kur.ps1, fetched from
+# raw.githubusercontent.com exactly as a user would) and the winget manifests of scripts/winget.mjs
+# (validated, installed and removed with winget from the local files). Runs by hand, after each
+# release is published and when one of these files changes; the manifests are kept as an artifact for the winget-pkgs submission.
+name: Windows kurulum
+
+on:
+  workflow_dispatch:
+    inputs:
+      version:
+        description: Denenecek sürüm, ör. 0.1.7 (boş = son sürüm)
+        type: string
+        default: ''
+  release:
+    types: [published]
+  push:
+    paths: [kur.ps1, scripts/winget.mjs, .github/workflows/windows-kurulum.yml]
+
+permissions:
+  contents: read
+
+env:
+  VERSION_INPUT: ${{ inputs.version || github.event.release.tag_name || '' }}
+
+jobs:
+  betik:
+    name: kur.ps1 (${{ matrix.os }}, ${{ matrix.shell }})
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - { os: windows-latest, shell: powershell }
+          - { os: windows-latest, shell: pwsh }
+          - { os: windows-11-arm, shell: powershell }
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 20
+    defaults:
+      run:
+        shell: ${{ matrix.shell }}
+    steps:
+      - name: Sürüm
+        run: |
+          $v = $env:VERSION_INPUT.TrimStart('v')
+          if ($v) { "POFUDUK_INSTALL_FEED=https://github.com/ipeq32/pofuduk/releases/download/v$v" >> $env:GITHUB_ENV }
+          else {
+            $f = Join-Path $env:RUNNER_TEMP 'latest.yml'
+            Invoke-WebRequest -UseBasicParsing -Uri 'https://github.com/ipeq32/pofuduk/releases/latest/download/latest.yml' -OutFile $f
+            $v = [regex]::Match([IO.File]::ReadAllText($f), '(?m)^version:\s*(\S+)').Groups[1].Value
+          }
+          "WANT=$v" >> $env:GITHUB_ENV
+          "PowerShell $($PSVersionTable.PSVersion), $env:PROCESSOR_ARCHITECTURE, Pofuduk $v"
+
+      - name: PowerShell'in indirdiği dosyada "internetten geldi" işareti yok
+        run: |
+          $f = Join-Path $env:RUNNER_TEMP 'probe.yml'
+          Invoke-WebRequest -UseBasicParsing -Uri 'https://github.com/ipeq32/pofuduk/releases/latest/download/latest.yml' -OutFile $f
+          $mark = Get-Item -LiteralPath $f -Stream Zone.Identifier -ErrorAction SilentlyContinue
+          if ($mark) { throw "Zone.Identifier found: $(Get-Content -LiteralPath $f -Stream Zone.Identifier -Raw)" }
+          'no Zone.Identifier stream on the downloaded file'
+
+      - name: Tek satırla kur
+        run: irm "https://raw.githubusercontent.com/${{ github.repository }}/${{ github.sha }}/kur.ps1" | iex
+
+      - name: Kurulum ve açılış
+        run: |
+          $entry = Get-ItemProperty 'HKCU:\Software\Microsoft\Windows\CurrentVersion\Uninstall\*' | Where-Object { $_.DisplayName -like 'Pofuduk*' }
+          $entry | Format-List PSChildName, DisplayName, DisplayVersion, Publisher, DisplayIcon, UninstallString, QuietUninstallString
+          if (@($entry).Count -ne 1) { throw 'expected one Pofuduk uninstall entry' }
+          if ($entry.DisplayVersion -ne $env:WANT) { throw "installed $($entry.DisplayVersion), expected $env:WANT" }
+          $exe = Join-Path (Split-Path -Parent ([regex]::Match($entry.UninstallString, '^"?([^"]+?\.exe)').Groups[1].Value)) 'Pofuduk.exe'
+          "app: $exe"
+          $arch = (Get-ItemProperty 'HKLM:\SYSTEM\CurrentControlSet\Control\Session Manager\Environment').PROCESSOR_ARCHITECTURE
+          $head = New-Object byte[] 4096
+          $fs = [IO.File]::OpenRead($exe); try { $null = $fs.Read($head, 0, 4096) } finally { $fs.Dispose() }
+          $machine = [BitConverter]::ToUInt16($head, [BitConverter]::ToInt32($head, 0x3c) + 4)
+          $expected = if ($arch -eq 'ARM64') { 0xAA64 } else { 0x8664 }
+          "machine 0x{0:X4} on {1}" -f $machine, $arch
+          if ($machine -ne $expected) { throw 'the installer for the wrong architecture was installed' }
+          for ($i = 0; $i -lt 30 -and -not (Get-Process -Name Pofuduk -ErrorAction SilentlyContinue); $i++) { Start-Sleep 1 }
+          if (-not (Get-Process -Name Pofuduk -ErrorAction SilentlyContinue)) { throw 'Pofuduk did not start' }
+          'Pofuduk is running'
+
+      - name: Açıkken yeniden çalıştır (güncelleme / onarım)
+        run: |
+          irm "https://raw.githubusercontent.com/${{ github.repository }}/${{ github.sha }}/kur.ps1" | iex
+          for ($i = 0; $i -lt 30 -and -not (Get-Process -Name Pofuduk -ErrorAction SilentlyContinue); $i++) { Start-Sleep 1 }
+          if (-not (Get-Process -Name Pofuduk -ErrorAction SilentlyContinue)) { throw 'Pofuduk did not start again' }
+          'reinstalled over the running app, and it is running'
+
+      - name: Kaldır
+        run: |
+          Get-Process -Name Pofuduk -ErrorAction SilentlyContinue | Stop-Process -Force
+          Start-Sleep 2
+          $entry = Get-ItemProperty 'HKCU:\Software\Microsoft\Windows\CurrentVersion\Uninstall\*' | Where-Object { $_.DisplayName -like 'Pofuduk*' }
+          $m = [regex]::Match($entry.QuietUninstallString, '^"([^"]+)"\s*(.*)$')
+          "running $($entry.QuietUninstallString)"
+          Start-Process -FilePath $m.Groups[1].Value -ArgumentList $m.Groups[2].Value -Wait
+          for ($i = 0; $i -lt 60 -and (Test-Path "HKCU:\Software\Microsoft\Windows\CurrentVersion\Uninstall\$($entry.PSChildName)"); $i++) { Start-Sleep 1 }
+          if (Test-Path "HKCU:\Software\Microsoft\Windows\CurrentVersion\Uninstall\$($entry.PSChildName)") { throw 'still installed' }
+          'removed'
+
+  winget:
+    runs-on: windows-latest
+    timeout-minutes: 30
+    defaults:
+      run:
+        shell: pwsh
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+
+      - name: Manifestler
+        env:
+          GITHUB_TOKEN: ${{ github.token }}
+        run: |
+          $v = $env:VERSION_INPUT.TrimStart('v')
+          if (-not $v) { $v = (gh release view --repo ${{ github.repository }} --json tagName -q .tagName).TrimStart('v') }
+          "VERSION=$v" >> $env:GITHUB_ENV
+          $dir = node scripts/winget.mjs $v dist/winget
+          if ($LASTEXITCODE) { throw 'scripts/winget.mjs failed' }
+          "MANIFEST=$dir" >> $env:GITHUB_ENV
+          Get-ChildItem $dir | ForEach-Object { "----- $($_.Name)"; Get-Content $_.FullName }
+      # The runner's winget (1.11 in December 2026) predates the manifest schema winget-pkgs uses now,
+      # and updating it on Windows Server fails, so the files are checked against the schema itself.
+      - name: Manifest şeması (1.28.0)
+        run: |
+          python -m pip install --quiet --disable-pip-version-check jsonschema pyyaml
+          $check = Join-Path $env:RUNNER_TEMP 'winget_schema.py'
+          @'
+          import json, pathlib, sys, urllib.request
+          import jsonschema, yaml
+          BASE = 'https://raw.githubusercontent.com/microsoft/winget-cli/master/schemas/JSON/manifests/v1.28.0/'
+          failed = False
+          for path in sorted(pathlib.Path(sys.argv[1]).glob('*.yaml')):
+              doc = yaml.load(path.read_text(encoding='utf-8'), Loader=yaml.BaseLoader)  # every value a string, as winget reads it
+              kind = doc['ManifestType']
+              with urllib.request.urlopen(f'{BASE}manifest.{kind}.1.28.0.json', timeout=30) as reply:
+                  schema = json.load(reply)
+              errors = list(jsonschema.validators.validator_for(schema)(schema).iter_errors(doc))
+              for error in errors:
+                  print(f'{path.name}: {"/".join(map(str, error.path)) or "(root)"}: {error.message}')
+              print(f'{path.name}: {kind} {"FAILED" if errors else "ok"}')
+              failed = failed or bool(errors)
+          sys.exit(1 if failed else 0)
+          '@ | Set-Content -LiteralPath $check -Encoding utf8
+          python $check $env:MANIFEST
+          if ($LASTEXITCODE) { throw 'the manifests do not match the winget schema' }
+
+      - name: winget validate
+        run: |
+          winget --version
+          $out = winget validate --manifest $env:MANIFEST --disable-interactivity | Out-String
+          $out
+          # warnings (shown above) give a non-zero code too; only errors fail the step
+          if ($LASTEXITCODE -and $out -notmatch 'succeeded with warnings') { throw "winget validate: $LASTEXITCODE" }
+          $global:LASTEXITCODE = 0   # the runner ends a pwsh step with the last native exit code
+
+      - name: winget install (yerel manifestten)
+        timeout-minutes: 12
+        run: |
+          winget settings --enable LocalManifestFiles
+          $wargs = @('install', '--manifest', $env:MANIFEST, '--accept-package-agreements', '--accept-source-agreements', '--disable-interactivity', '--silent')
+          # A local manifest is not a trusted source: winget may mark the installer it downloads as coming
+          # from the internet, and Windows then asks "Open File - Security Warning" before it starts an
+          # unsigned file. Nobody can answer that on a build machine, so record the mark and the windows,
+          # then let .exe files start without the question on this machine and install again.
+          $p = Start-Process winget -ArgumentList $wargs -PassThru -NoNewWindow
+          if ($p.WaitForExit(120000)) {
+            if ($p.ExitCode) { throw "winget install: $($p.ExitCode)" }
+          } else {
+            '--- winget still running after 2 minutes'
+            Get-ChildItem (Join-Path $env:TEMP 'WinGet') -Recurse -Filter *.exe -ErrorAction SilentlyContinue | ForEach-Object {
+              $mark = (Get-Content -LiteralPath $_.FullName -Stream Zone.Identifier -ErrorAction SilentlyContinue) -join ' '
+              "$($_.FullName): $(if ($mark) { $mark } else { 'no Zone.Identifier' })"
+            }
+            Get-Process | Where-Object MainWindowTitle | Format-Table ProcessName, Id, MainWindowTitle -AutoSize | Out-String
+            Get-CimInstance Win32_Process | Where-Object { $_.ExecutablePath -like "$env:TEMP\WinGet\*" } | ForEach-Object {
+              "installer process: $($_.ProcessId) $($_.ExecutablePath)"; Stop-Process -Id $_.ProcessId -Force -ErrorAction SilentlyContinue
+            }
+            Stop-Process -Id $p.Id -Force -ErrorAction SilentlyContinue
+            Start-Sleep 3
+            $key = 'HKCU:\Software\Microsoft\Windows\CurrentVersion\Policies\Associations'
+            New-Item -Path $key -Force | Out-Null
+            Set-ItemProperty -Path $key -Name LowRiskFileTypes -Value '.exe'
+            '--- .exe set as a low-risk file type on this machine; installing again'
+            winget @wargs
+            if ($LASTEXITCODE) { throw "winget install: $LASTEXITCODE" }
+          }
+          $code = (Select-String -Path (Join-Path $env:MANIFEST 'ipeq32.Pofuduk.installer.yaml') -Pattern '^ProductCode:\s*(\S+)').Matches[0].Groups[1].Value
+          $key = "HKCU:\Software\Microsoft\Windows\CurrentVersion\Uninstall\$code"
+          if (-not (Test-Path $key)) { throw "no uninstall entry under the manifest's ProductCode $code" }
+          $entry = Get-ItemProperty $key
+          $entry | Format-List DisplayName, DisplayVersion, Publisher, InstallLocation
+          if ($entry.DisplayVersion -ne $env:VERSION) { throw "installed $($entry.DisplayVersion), expected $env:VERSION" }
+          "PRODUCT_KEY=$key" >> $env:GITHUB_ENV
+
+      - name: winget uninstall
+        run: |
+          Get-Process -Name Pofuduk -ErrorAction SilentlyContinue | Stop-Process -Force
+          winget uninstall --manifest $env:MANIFEST --accept-source-agreements --disable-interactivity --silent
+          if ($LASTEXITCODE) { throw "winget uninstall: $LASTEXITCODE" }
+          for ($i = 0; $i -lt 60 -and (Test-Path $env:PRODUCT_KEY); $i++) { Start-Sleep 1 }
+          if (Test-Path $env:PRODUCT_KEY) { throw 'still installed' }
+          'removed'
+
+      # For comparison: the mark winget puts on an installer from its official source (winget-pkgs).
+      # A local manifest gets ZoneId=3 (internet) above, and Windows asks before starting it; on
+      # 2026-12-14 the official source gave ZoneId=2 (trusted sites), which Windows does not ask
+      # about. 7-Zip is just a small package from that source; nothing is installed here.
+      - name: Resmi winget kaynağının koyduğu işaret (bilgi)
+        continue-on-error: true
+        run: |
+          $dl = Join-Path $env:RUNNER_TEMP 'winget-download'
+          winget download --id 7zip.7zip --exact --source winget --download-directory $dl --accept-package-agreements --accept-source-agreements --disable-interactivity
+          Get-ChildItem $dl -Recurse -File -Filter *.exe | ForEach-Object {
+            $mark = (Get-Content -LiteralPath $_.FullName -Stream Zone.Identifier -ErrorAction SilentlyContinue) -join ' '
+            "$($_.Name): $(if ($mark) { $mark } else { 'no Zone.Identifier' })"
+          }
+
+      - uses: actions/upload-artifact@v4
+        with:
+          name: winget-manifests
+          path: dist/winget

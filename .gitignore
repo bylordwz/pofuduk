@@ -4,3 +4,5 @@ assets/.omc/
 *.log
 dist/
 .serena/
+__pycache__/
+*.pyc

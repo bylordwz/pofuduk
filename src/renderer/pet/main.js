@@ -1,11 +1,18 @@
-// Pofuduk's body: renders the panda, animates it procedurally and runs its little life
-// (blinking, wandering, sleeping, reacting to clicks, shakes, pets and finished tasks).
+// Pofuduk's body: renders the character (panda or gorilla), animates it procedurally and runs its
+// little life (blinking, wandering, sleeping, reacting to clicks, shakes, pets and finished tasks).
 import * as THREE from 'app://pofuduk/vendor/three/three.module.js';
-import { loadPanda, SignTexture } from './model.js';
+import { loadCharacter, SignTexture } from './model.js';
 import { Wardrobe } from './accessories.js';
 import { Sounds } from '../shared/sounds.js';
 import { spriteMarkup, pose as spritePose, SIZE as SPRITE_SIZE } from './visitors.js';
 import { isDue, sleepFor, refreshPeriod } from './pacing.js';
+
+const rawChar = new URLSearchParams(location.search).get('char');
+const CHAR = ['gorilla', 'eagle', 'cow', 'seal'].includes(rawChar) ? rawChar : 'panda';
+const isGorilla = CHAR === 'gorilla';
+const isEagle = CHAR === 'eagle';
+const isCow = CHAR === 'cow';
+const isSeal = CHAR === 'seal';
 
 const api = window.pofuduk;
 const $ = (s) => document.querySelector(s);
@@ -16,7 +23,19 @@ const clamp = (v, a, b) => Math.max(a, Math.min(b, v));
 const TAU = Math.PI * 2;
 
 let S = null;
+const charCfg = () => S?.characters?.[CHAR] || {};
+const charName = () => charCfg().name || (isGorilla ? 'Goril' : isEagle ? 'Kara Kartal' : isCow ? 'İnek' : isSeal ? 'Fok Balığı' : S?.general?.name || 'Pofuduk');
+const charAppearance = () => {
+  const c = charCfg();
+  return {
+    ...(S?.appearance || {}),
+    ...(c.accessories ? { accessories: c.accessories } : {}),
+    ...(c.brandText !== undefined ? { brandText: c.brandText } : {}),
+    ...(c.blush !== undefined ? { blush: c.blush } : {}),
+  };
+};
 const sounds = new Sounds();
+sounds.setCharacter(CHAR);
 const canvas = $('#scene');
 const fx = $('#fx');
 const bubbleEl = $('#bubble');
@@ -72,7 +91,7 @@ function makeShadow() {
 
 // ---- accessories (accessories.js): head, face and neck items ------------------------------------
 let wardrobe = null, wearReach = null;
-function applyAccessory() { if (wardrobe?.apply(S.appearance)) shapeMeshes = null; }   // re-collect for the window shape
+function applyAccessory() { if (wardrobe?.apply(charAppearance())) shapeMeshes = null; }   // re-collect for the window shape
 
 // ---------------------------------------------------------------------------------------------
 // state
@@ -82,6 +101,7 @@ const st = {
   sleeping: false, sleepSince: 0,
   walking: false, walkDir: 1,
   held: false, falling: false, vx: 0,
+  flight: null, carried: false,   // eagle flight phase ('takeoff'|'fly'|'swoop'|'carry'|'land') & victim carried state
   dizzyUntil: 0, happyUntil: 0, sadUntil: 0, talkUntil: 0, blinkUntil: 0, pettingUntil: 0, yawnUntil: 0,
   squishUntil: 0, squeezing: false, bellyUntil: 0, tickleUntil: 0, earTug: 0,   // being touched (touch())
   hang: null,                // climbing a window: hanging from its edge { since, pullAt, pullMs, nextPuff }
@@ -95,7 +115,9 @@ const st = {
   catch: null,               // reaching for a bird: { bird, ok, done, held }
   look: { y: 0, z: 0, x: 0 },
 };
-const W = { walk: 0, hold: 0, sleep: 0, work: 0, sign: 0, wave: 0, dance: 0, eat: 0, think: 0, stretch: 0, dizzy: 0, happy: 0, sad: 0, ledge: 0,
+const W = { walk: 0, hold: 0, sleep: 0, work: 0, sign: 0, wave: 0, dance: 0, eat: 0, beat: 0, roar: 0, flex: 0, pound: 0,
+  fly: 0, screech: 0, tiner: 0, carried: 0, moo: 0, graze: 0, milk: 0, clap: 0, balance: 0, slide: 0, crack: 0,
+  think: 0, stretch: 0, dizzy: 0, happy: 0, sad: 0, ledge: 0,
   squish: 0, belly: 0, tickle: 0, five: 0, hang: 0, reach: 0, cradle: 0, peek: 0, snow: 0, sneeze: 0 };
 const hop = { y: 0, v: 0 };
 let squash = 0, spinAngle = 0, spinVel = 0;
@@ -121,18 +143,32 @@ function isResting(t) {
 }
 function isActive() {
   const t = now();
-  return st.held || st.falling || st.walking || st.action || game || !!press?.squeezeAt || (st.sign && t - st.sign.since < 4000) || t < st.dizzyUntil || t < st.happyUntil || t < st.talkUntil ||
+  return st.held || st.falling || st.walking || !!st.flight || st.carried || st.action || game || !!press?.squeezeAt || (st.sign && t - st.sign.since < 4000) || t < st.dizzyUntil || t < st.happyUntil || t < st.talkUntil ||
     t < st.pettingUntil || t < st.yawnUntil || t < st.squishUntil || st.squeezing || t < st.bellyUntil || t < st.tickleUntil || Math.abs(hop.v) > 0.01 || hop.y > 0.001 || squash > 0.01 || st.status !== 'idle' ||
     (live.length > 0 && !st.sleeping) || Object.values(W).some(w => w > 0.02 && w < 0.98);
 }
 
 function startAction(name, dur) {
   wakeLoop();
-  if (['dance', 'jump', 'spin', 'stretch'].includes(name)) endLedge();
+  if (['dance', 'jump', 'spin', 'stretch', 'beat', 'roar', 'flex', 'pound', 'fly', 'screech', 'tiner', 'moo', 'graze', 'milk', 'clap', 'balance', 'slide', 'crack'].includes(name)) endLedge();
   st.action = { name, start: now(), dur };
   if (name === 'spin') { spinVel = TAU * 1.6; sounds.play('whoosh'); }
   if (name === 'jump') { hopUp(2.4); sounds.play('whoosh'); }
   if (name === 'dance') { musicNotes(dur); }
+  if (name === 'beat') { st.beatCount = -1; happy(dur * 0.85, false); }
+  if (name === 'roar') { st.roarFired = false; sounds.play('roar'); mark('💥'); }
+  if (name === 'flex') { st.flexNext = 0; happy(dur * 0.9, false); sounds.play('flex'); }
+  if (name === 'pound') { st.poundHit = false; hopUp(2.3, 90); sounds.play('whoosh'); }
+  if (name === 'fly') { st.flapAt = 0; sounds.play('flap'); }
+  if (name === 'screech') { st.screechFired = false; sounds.play('screech'); mark('🦅'); }
+  if (name === 'tiner') { st.tinerStep = 0; sounds.play('boop'); }
+  if (name === 'moo') { st.mooFired = false; sounds.play('moo'); mark('🐮'); }
+  if (name === 'graze') { st.grazeNext = 0; sounds.play('munch'); }
+  if (name === 'milk') { happy(dur * 0.9, false); sounds.play('giggle'); mark('🥛'); }
+  if (name === 'clap') { st.clapAt = 0; happy(dur * 0.9, false); sounds.play('clap'); mark('👏'); }
+  if (name === 'balance') { st.ballSpin = 0; happy(dur * 0.9, false); sounds.play('boop'); mark('🏐'); }
+  if (name === 'slide') { sounds.play('whoosh'); mark('🦭'); }
+  if (name === 'crack') { st.crackFired = false; sounds.play('whoosh'); }
   if (name === 'eat') st.eat = { bites: 0, lfT: 1, lf: 1, said: false, nextCrumb: 0, R: null, L: null };
 }
 
@@ -144,6 +180,35 @@ function doAction(name) {
     case 'jump': startAction('jump', 900); break;
     case 'spin': startAction('spin', 1300); break;
     case 'eat': startAction('eat', EAT.dur); break;
+    case 'beat': startAction('beat', 2800); if (isGorilla && Math.random() < 0.55) say(pick(['Uga buga! 🦍', 'Güç bende! 💪', 'Dum dum dum!']), 2100); break;
+    case 'roar': startAction('roar', 2200); say(pick(['ROAAAR! 🦍', 'Kral kükredi! 👑', 'GÜÜM!']), 2000); break;
+    case 'flex': startAction('flex', 2600); say(pick(['Kaslara bak! 💪', 'Sıkı duruş!', 'Lord formu! 👑']), 2200); break;
+    case 'pound': startAction('pound', 1400); say(pick(['GÜM! 💥', 'Yer sarsıldı!', 'Goril gücü!']), 1900); break;
+    case 'fly': startAction('fly', 3600); say(pick(['Kara Kartal uçuşta! 🦅', 'Kanatlar açıldı! 🖤🤍', 'Gökyüzünün hakimi!']), 2200); break;
+    case 'screech': startAction('screech', 2200); say(pick(['KAAAW! 🦅', 'BEŞİKTAŞ! 🖤🤍', 'LORD KARTAL!']), 2000); break;
+    case 'tiner':
+      startAction('tiner', 4200);
+      setTimeout(() => { if (st.action?.name === 'tiner') say(pick(['Derin bir nefes… off Beşiktaşım! 🖤🤍', 'Bir fırt tiner… Şampiyon Beşiktaş! 🦅', 'Tiner kafası geldi, uçuyorum! 😵‍💫']), 2800); }, 1500);
+      break;
+    case 'kidnap':
+      api.invoke('pet:kidnap').then((ok) => { if (!ok) say('Kaçıracak kimseyi bulamadım! 🦅', 2000); });
+      break;
+    case 'moo': startAction('moo', 2400); say(pick(['MÖÖÖÖ! 🐮', 'EGE Çiftliği gururla sunar!', 'Taze çimen var mı? 🌿']), 2200); break;
+    case 'graze': startAction('graze', 3400); say(pick(['Kıtır kıtır taze ot! 🌿', 'Hmm mis gibi çayır!', 'EGE usulü otlama! 🐮']), 2400); break;
+    case 'milk': startAction('milk', 2800); say(pick(['Süt içmeyen kaldı mı? 🥛', 'Tam yağlı doğal süt! 🐮', 'EGE sütü hazır!']), 2400); break;
+    case 'clap': startAction('clap', 2400); say(pick(['Şap şap şap! 👏', 'Arf arf! Harika! 🦭', 'zephyrbabus alkışı! 💙']), 2200); break;
+    case 'balance': startAction('balance', 3600); say(pick(['Burnumda top sektiriyorum! 🏐', 'Denge ustası fok! 🦭', 'Düşmüyor ki! 😎']), 2500); break;
+    case 'slide': startAction('slide', 2600); say(pick(['Vıııın! Kayıyorum! 🦭', 'Göbek üstü kayış!', 'Buz gibi ferahlık! ❄️']), 2200); break;
+    case 'crack': {
+      startAction('crack', 2600);
+      const lines = isGorilla ? ['PARDON EKRAN GİTTİ! 💥', 'GÜM! Goril yumruğu! 🦍']
+        : isEagle ? ['CAM ÇATLADI! 🦅💥', 'Kartal dalışı sert oldu!']
+          : isCow ? ['BOYNUZU TAKTIM! 🐮💥', 'Cam sağlam değilmiş möö!']
+            : isSeal ? ['PALET ŞAPALAĞI! 🦭💥', 'Ekranı çatlattım galiba! 😅']
+              : ['AAAY CAM KIRILDI! 💥', 'Pofuduk ekranı kırdı! 🐼'];
+      setTimeout(() => { if (st.action?.name === 'crack') say(pick(lines), 2600); }, 950);
+      break;
+    }
     case 'think': startAction('think', 2800); say('Hmm…', 2200); break;
     case 'stretch': startAction('stretch', 1800); break;
     case 'celebrate': celebrate({ kind: 'done', text: 'Yaşasın!', title: '', sound: true, hold: 6000 }); break;   // a cheer, not a notice: puts the sign down by itself
@@ -209,7 +274,7 @@ function celebrate({ kind = 'done', text = 'Bitti!', title = '', say: line = '',
   signTex?.draw({ text, sub: title, color: colors[kind] || colors.done, emoji: '' });
   hold ??= kind === 'approval' ? 10 * 60000 : kind === 'error' ? 3 * 60000 : 4 * 60000;
   st.sign = { kind, since: now(), until: now() + hold };
-  if (kind === 'done' || kind === 'reminder' || kind === 'agent') { happy(1800); setTimeout(() => hopUp(1.6), 420); }
+  if (kind === 'done' || kind === 'reminder' || kind === 'agent') { happy(1800); setTimeout(() => hopUp(isGorilla ? 1.8 : 1.6), 420); if (isGorilla && kind === 'done') sounds.play('beat'); }
   if (kind === 'error') st.sadUntil = now() + 2500;
   if (kind === 'warn') { st.sadUntil = now() + 1600; mark('!'); }
   const snd = { done: 'taskDone', agent: 'taskDone', error: 'error', reminder: 'reminder', approval: 'approval', warn: 'reminder' }[kind];
@@ -437,17 +502,55 @@ function confetti(n = 40) {
     });
   }
 }
-// bamboo bits flying from the mouth while chewing
+// bamboo / banana / fish bits flying from the mouth while chewing
 const CRUMBS = ['#7cc46a', '#5fa653', '#a7d77f', '#c9e39a', '#8fbf5a'];
+const BANANA_CRUMBS = ['#f7d348', '#fff4b8', '#e6b830', '#fce67a', '#f2c94c'];
+const FISH_CRUMBS = ['#9bc4dc', '#eef7fc', '#6ea4c4', '#cce6f5'];
+const GRASS_CRUMBS = ['#54b948', '#388e3c', '#8fd694', '#b4e89b'];
 function crumbs(x, y, n = 7) {
+  const pal = isGorilla ? BANANA_CRUMBS : isEagle || isSeal ? FISH_CRUMBS : isCow ? GRASS_CRUMBS : CRUMBS;
   for (let i = 0; i < n; i++) {
-    const leaf = Math.random() < 0.3;
+    const leaf = !isGorilla && !isEagle && !isSeal && Math.random() < 0.3;
     physParticle(leaf ? 'crumb leaf' : 'crumb', {
       x: x + rand(-6, 6), y: y + rand(-3, 4), vx: rand(-150, 150), vy: rand(-170, -50),
       g: 980, drag: 0.8, vr: rand(-500, 500), r: rand(0, 180), life: rand(1300, 2000),
-      color: pick(CRUMBS), w: leaf ? rand(7, 10) : rand(3, 5), h: leaf ? rand(3, 4) : rand(3, 5),
+      color: pick(pal), w: leaf ? rand(7, 10) : rand(3, 5), h: leaf ? rand(3, 4) : rand(3, 5),
     });
   }
+}
+function spawnScreenCrack() {
+  const sc = document.getElementById('scene');
+  if (sc) { sc.classList.remove('glitch'); void sc.offsetWidth; sc.classList.add('glitch'); setTimeout(() => sc.classList.remove('glitch'), 900); }
+  const ov = document.createElement('div');
+  ov.className = 'screen-crack';
+  ov.style.cssText = `left:${L.x}px;top:${L.y}px;width:${L.w}px;height:${L.h}px;`;
+  const cx = Math.round(L.w * 0.5 + rand(-18, 18)), cy = Math.round(L.h * 0.44 + rand(-16, 16));
+  const rays = [0, 0.55, 1.15, 1.8, 2.35, 2.95, 3.6, 4.25, 4.9, 5.55].map((a, idx) => {
+    const len = Math.min(L.w, L.h) * (idx % 2 === 0 ? 0.52 : 0.38);
+    const x1 = cx + Math.cos(a) * len * 0.48 + rand(-8, 8);
+    const y1 = cy + Math.sin(a) * len * 0.48 + rand(-8, 8);
+    const x2 = cx + Math.cos(a + rand(-0.18, 0.18)) * len;
+    const y2 = cy + Math.sin(a + rand(-0.18, 0.18)) * len;
+    const bx = x1 + Math.cos(a + (idx % 2 ? 0.65 : -0.65)) * len * 0.28;
+    const by = y1 + Math.sin(a + (idx % 2 ? 0.65 : -0.65)) * len * 0.28;
+    return `<path d="M${cx},${cy} L${x1.toFixed(1)},${y1.toFixed(1)} L${x2.toFixed(1)},${y2.toFixed(1)} M${x1.toFixed(1)},${y1.toFixed(1)} L${bx.toFixed(1)},${by.toFixed(1)}" stroke="rgba(235,248,255,0.92)" stroke-width="${idx % 3 === 0 ? 2.4 : 1.5}" fill="none" stroke-linecap="round"/><path d="M${cx},${cy} L${x1.toFixed(1)},${y1.toFixed(1)} L${x2.toFixed(1)},${y2.toFixed(1)}" stroke="rgba(255,60,110,0.42)" stroke-width="1" transform="translate(-2,1)" fill="none"/>`;
+  }).join('');
+  const rings = [0.14, 0.26, 0.38].map((r) => {
+    const rr = Math.min(L.w, L.h) * r;
+    const pts = [];
+    for (let k = 0; k < 10; k++) { const a = k / 10 * TAU; pts.push(`${(cx + Math.cos(a) * rr * rand(0.86, 1.14)).toFixed(1)},${(cy + Math.sin(a) * rr * rand(0.86, 1.14)).toFixed(1)}`); }
+    return `<polygon points="${pts.join(' ')}" fill="none" stroke="rgba(220,244,255,0.72)" stroke-width="1.3"/>`;
+  }).join('');
+  const bars = [
+    [0.24, '#05d9e8', 0], [0.41, '#ff2a6d', 70], [0.58, '#ffffff', 120], [0.73, '#05d9e8', 180],
+  ].map(([top, col, d]) => `<div class="glitch-bar" style="top:${Math.round(top * 100)}%;background:${col};animation-delay:${d}ms"></div>`).join('');
+  ov.innerHTML = `<svg viewBox="0 0 ${L.w} ${L.h}"><circle cx="${cx}" cy="${cy}" r="11" fill="rgba(255,255,255,0.88)"/>${rays}${rings}</svg>${bars}`;
+  fx.appendChild(ov);
+  for (let i = 0; i < 16; i++) {
+    const a = rand(0, TAU), sp = rand(180, 440);
+    physParticle('crumb', { x: L.x + cx, y: L.y + cy, vx: Math.cos(a) * sp, vy: Math.sin(a) * sp - 90, g: 820, drag: 0.9, vr: rand(-720, 720), r: rand(0, 360), life: rand(800, 1450), color: pick(['#ffffff', '#dff6ff', '#8ce0ff', '#ff598f']), w: rand(4, 9), h: rand(3, 8) });
+  }
+  setTimeout(() => ov.remove(), 3300);
 }
 const stars = [];
 function updateStars(on, t) {
@@ -630,17 +733,32 @@ function animate(dt) {
 
   // ---- layer weights
   const target = {
-    walk: st.walking && !st.held ? 1 : 0,
-    hold: (st.held || st.falling) && !st.hang ? 1 : 0,
+    walk: st.walking && !st.held && !st.flight ? 1 : 0,
+    hold: ((st.held || st.falling) && !st.hang && !st.carried) ? 1 : 0,
+    carried: st.carried ? 1 : 0,
+    fly: (st.flight || act === 'fly') && !st.held ? 1 : 0,
+    screech: act === 'screech' ? 1 : 0,
+    tiner: act === 'tiner' ? 1 : 0,
+    moo: act === 'moo' ? 1 : 0,
+    graze: act === 'graze' ? 1 : 0,
+    milk: act === 'milk' ? 1 : 0,
+    clap: act === 'clap' ? 1 : 0,
+    balance: act === 'balance' ? 1 : 0,
+    slide: act === 'slide' ? 1 : 0,
+    crack: act === 'crack' ? 1 : 0,
     sleep: st.sleeping && !st.held ? 1 : 0,
-    work: (st.status === 'working' || st.status === 'waiting') && !st.held && !signOn ? 1 : 0,
-    sign: signOn && !st.held && !st.hang ? 1 : 0,             // hanging: both paws on the edge, the sign waits
-    wave: !st.hang && (act === 'wave' || (signOn && st.sign.kind !== 'error' && (ms - st.sign.since < 3500 || hop.y > 0.02))) ? 1 : 0,
+    work: (st.status === 'working' || st.status === 'waiting') && !st.held && !signOn && !st.flight ? 1 : 0,
+    sign: signOn && !st.held && !st.hang && !st.flight ? 1 : 0,
+    wave: !st.hang && !st.flight && (act === 'wave' || (signOn && st.sign.kind !== 'error' && (ms - st.sign.since < 3500 || hop.y > 0.02))) ? 1 : 0,
     dance: act === 'dance' ? 1 : 0,
     eat: act === 'eat' ? 1 : 0,
+    beat: act === 'beat' ? 1 : 0,
+    roar: act === 'roar' ? 1 : 0,
+    flex: act === 'flex' ? 1 : 0,
+    pound: act === 'pound' ? 1 : 0,
     think: act === 'think' || (st.status === 'waiting' && !signOn) ? 1 : 0,
     stretch: act === 'stretch' ? 1 : 0,
-    dizzy: ms < st.dizzyUntil ? 1 : 0,
+    dizzy: (ms < st.dizzyUntil || (act === 'tiner' && (ms - st.action.start) > 1900)) ? 1 : 0,
     happy: ms < st.happyUntil || ms < st.pettingUntil ? 1 : 0,
     sad: ms < st.sadUntil || (signOn && st.sign.kind === 'error') ? 1 : 0,
     ledge: st.ledge && !st.held && !st.falling && !st.walking ? 1 : 0,
@@ -679,27 +797,49 @@ function animate(dt) {
   for (const k of ['y', 'z', 'x']) { lookCur[k] = damp(lookCur[k], st.look[k] * (1 - W.sleep) * (1 - W.work * 0.7), 4, dt); look[k] = lookCur[k]; }
 
   // ---- compose
-  const breathF = W.sleep > 0.5 ? 0.28 : 0.45, breathA = 0.012 + 0.012 * W.sleep;
+  const breathF = W.sleep > 0.5 ? 0.28 : (isGorilla ? 0.42 : 0.45), breathA = (isGorilla ? 0.016 : 0.012) + 0.012 * W.sleep;
   const breath = Math.sin(t * TAU * breathF);
-  const walkPh = t * TAU * 2.2;
+  const walkPh = t * TAU * (isGorilla ? 1.95 : 2.2);
   const p = { lift: hop.y, bodyRx: 0, bodyRy: spinAngle, bodyRz: 0, headRx: look.x, headRy: look.y, headRz: look.z,
     armLx: 0, armLz: 0, armRx: 0, armRz: 0, legLx: 0, legRx: 0, earL: 0, earR: 0 };
 
-  // walk: stand up and waddle
+  // walk: stand up and waddle (Gorilla leans forward; Eagle struts/hops smoothly)
   const stand = Math.max(W.walk, W.hold * 0.9);
-  p.legLx += stand * (Math.PI / 2 - 0.15); p.legRx += stand * (Math.PI / 2 - 0.15);
-  p.lift += W.walk * (standLift + 0.03 * Math.abs(Math.sin(walkPh)));
-  p.legLx += W.walk * 0.5 * Math.sin(walkPh); p.legRx -= W.walk * 0.5 * Math.sin(walkPh);
-  p.armLx += W.walk * 0.4 * Math.sin(walkPh + Math.PI); p.armRx -= W.walk * 0.4 * Math.sin(walkPh + Math.PI);
-  p.bodyRz += W.walk * 0.07 * Math.sin(walkPh);
-  p.headRz -= W.walk * 0.045 * Math.sin(walkPh); p.headRx += W.walk * 0.035 * Math.sin(2 * walkPh);
+  if (isEagle) {
+    p.lift += W.walk * (0.04 * Math.abs(Math.sin(walkPh)));
+    p.legLx += W.walk * 0.36 * Math.sin(walkPh); p.legRx -= W.walk * 0.36 * Math.sin(walkPh);
+    p.armLz += W.walk * (0.22 + 0.14 * Math.sin(walkPh)); p.armRz -= W.walk * (0.22 + 0.14 * Math.sin(walkPh));
+    p.bodyRx += W.walk * 0.10;
+  } else if (isSeal) {
+    // chubby harbor seal belly-waddle / galumphing
+    p.lift += W.walk * (0.038 * Math.abs(Math.sin(walkPh)));
+    p.bodyRx += W.walk * (0.22 + 0.12 * Math.sin(walkPh));
+    p.headRx -= W.walk * (0.12 + 0.08 * Math.sin(walkPh));
+    p.armLz += W.walk * (0.35 + 0.45 * Math.sin(walkPh));
+    p.armRz -= W.walk * (0.35 + 0.45 * Math.sin(walkPh));
+  } else {
+    p.legLx += stand * (Math.PI / 2 - 0.15); p.legRx += stand * (Math.PI / 2 - 0.15);
+    p.lift += W.walk * (standLift + (isGorilla || isCow ? 0.04 : 0.03) * Math.abs(Math.sin(walkPh)));
+    p.legLx += W.walk * 0.5 * Math.sin(walkPh); p.legRx -= W.walk * 0.5 * Math.sin(walkPh);
+    const armSwing = isGorilla ? 0.56 : isCow ? 0.45 : 0.4;
+    p.armLx += W.walk * armSwing * Math.sin(walkPh + Math.PI); p.armRx -= W.walk * armSwing * Math.sin(walkPh + Math.PI);
+    if (isGorilla || isCow) { p.armLz += W.walk * 0.14; p.armRz -= W.walk * 0.14; p.bodyRx += W.walk * 0.13; }
+  }
+  p.bodyRz += W.walk * (isGorilla ? 0.1 : 0.07) * Math.sin(walkPh);
+  p.headRz -= W.walk * (isGorilla ? 0.06 : 0.045) * Math.sin(walkPh); p.headRx += W.walk * 0.035 * Math.sin(2 * walkPh);
   p.bodyRy += W.walk * 0.55 * st.walkDir;
 
-  // held / falling: dangle, wiggle with velocity
+  // held / falling / carried by Eagle: frantic little dangle!
   const sway = clamp(-st.vx * 0.012, -0.45, 0.45);
   holdSway = damp(holdSway, sway, 6, dt);
-  p.bodyRz += W.hold * holdSway;
-  p.legLx += W.hold * 0.25 * Math.sin(t * 7); p.legRx += W.hold * 0.25 * Math.sin(t * 7 + 2);
+  p.bodyRz += W.hold * holdSway + W.carried * 0.14 * Math.sin(t * 14);
+  p.legLx += W.hold * 0.25 * Math.sin(t * 7) + W.carried * (0.45 + 0.45 * Math.sin(t * 19));
+  p.legRx += W.hold * 0.25 * Math.sin(t * 7 + 2) + W.carried * (0.45 - 0.45 * Math.sin(t * 19));
+  if (W.carried > 0.01) {
+    p.armLz += W.carried * (1.85 + 0.35 * Math.sin(t * 18));
+    p.armRz -= W.carried * (1.85 + 0.35 * Math.cos(t * 18));
+    p.headRx -= W.carried * 0.24;
+  }
 
   // ledge: legs hang over the panel's edge and swing, one forward while the other goes back;
   // the rhythm drifts between lazy swings and happy kicks, and settles while dozing
@@ -807,15 +947,185 @@ function animate(dt) {
   if (W.sneeze > 0.001) { const inhale = Math.min(1, snzK / 0.45), jerk = snzK > 0.45 ? Math.exp(-(snzK - 0.45) * 9) : 0; p.headRx += W.sneeze * (-0.2 * inhale * (1 - jerk) + 0.32 * jerk); p.bodyRx += W.sneeze * 0.06 * jerk; }
   p.headRx += W.peek * 0.32; p.bodyRx += W.peek * 0.07;          // short arms: the face comes down to the paws
 
-  // ear wiggle
+  // ear wiggle + gorilla chest beat / roar / flex / ground pound
   if (ms < earWiggleUntil) { p.earL = 0.35 * Math.sin(t * 30); p.earR = 0.35 * Math.sin(t * 30 + 1); }
+  const beatPh = t * TAU * 4.6;
+  if (W.beat > 0.001) {
+    p.bodyRx -= W.beat * 0.14;
+    p.bodyRz += W.beat * 0.065 * Math.sin(beatPh);
+    p.headRx -= W.beat * 0.18;
+    p.headRz += W.beat * 0.075 * Math.sin(beatPh);
+    p.lift += W.beat * 0.018 * Math.abs(Math.sin(beatPh));
+  }
+  if (W.roar > 0.001) {
+    const roarVib = Math.sin(t * 32);
+    p.bodyRx -= W.roar * 0.16;
+    p.headRx -= W.roar * 0.34;
+    p.headRz += W.roar * 0.055 * roarVib;
+    p.bodyRy += W.roar * 0.06 * Math.sin(t * 14);
+    if (act === 'roar' && !st.roarFired && ms - st.action.start > 240) {
+      st.roarFired = true;
+      const h = headTopPx();
+      for (let i = 0; i < 6; i++) {
+        const a = -Math.PI * (0.15 + 0.7 * (i / 5));
+        physParticle('crumb', { x: h.x, y: h.y + 18, vx: Math.cos(a) * 240, vy: Math.sin(a) * 220, g: 120, drag: 2.2, life: 650, color: '#ffcf4a', w: 7, h: 7 });
+      }
+    }
+  }
+  if (W.flex > 0.001) {
+    const flexTwist = Math.sin(t * TAU * 0.85);
+    p.bodyRy += W.flex * 0.34 * flexTwist;
+    p.bodyRz += W.flex * 0.07 * Math.sin(t * TAU * 1.7);
+    p.headRy -= W.flex * 0.18 * flexTwist;
+    p.headRz += W.flex * 0.08 * flexTwist;
+    if (act === 'flex' && ms > (st.flexNext || 0)) {
+      st.flexNext = ms + 380;
+      const h = headTopPx();
+      particle('heart', '✦', [{ x: h.x + rand(-55, 55), y: h.y + rand(15, 55), s: 0.5, o: 0 }, { x: h.x + rand(-60, 60), y: h.y + rand(-5, 35), s: 1.2, o: 1, offset: 0.35 }, { x: h.x + rand(-65, 65), y: h.y - 25, s: 0.8, o: 0 }], 800);
+    }
+  }
+  const poundK = act === 'pound' ? clamp((ms - st.action.start) / st.action.dur, 0, 1) : 0;
+  if (W.pound > 0.001) {
+    const slam = poundK > 0.42 ? 1 : 0;
+    p.bodyRx += W.pound * (slam ? 0.24 : -0.14);
+    p.headRx += W.pound * (slam ? 0.18 : -0.22);
+    if (act === 'pound' && !st.poundHit && poundK >= 0.48) {
+      st.poundHit = true; squash = Math.max(squash, 0.85); sounds.play('pound');
+      const gp = groundPx(), cx = L.x + L.w * 0.5;
+      for (let i = 0; i < 12; i++) {
+        const dir = i % 2 === 0 ? 1 : -1;
+        physParticle('crumb', { x: cx + dir * rand(14, 34), y: gp - 6, vx: dir * rand(120, 310), vy: rand(-180, -60), g: 820, drag: 1.1, life: 900, color: pick(['#d5c3a8', '#b89f82', '#ffcf4a']), w: rand(5, 8), h: rand(4, 7) });
+      }
+      mark('💥');
+    }
+  }
+
+  // eagle flight (takeoff -> soar/fly -> swoop -> carry -> land) & screech & tiner
+  const flightMode = st.flight?.phase || (act === 'fly' ? 'fly' : '');
+  const flapPh = t * TAU * (flightMode === 'takeoff' ? 4.4 : flightMode === 'swoop' ? 3.2 : flightMode === 'land' ? 3.6 : 2.9);
+  const flap = Math.sin(flapPh);
+  if (W.fly > 0.001) {
+    const hoverY = flightMode === 'takeoff' ? 0.09 : flightMode === 'swoop' ? 0.02 : flightMode === 'land' ? 0.05 : 0.14;
+    p.lift += W.fly * (hoverY + 0.045 * Math.sin(flapPh - 0.6));
+    p.bodyRx += W.fly * (flightMode === 'swoop' ? 0.34 : flightMode === 'land' ? -0.18 : 0.16);
+    p.bodyRz += W.fly * 0.06 * Math.sin(t * TAU * 0.9);
+    if (st.flight?.dir) p.bodyRy += W.fly * 0.42 * st.flight.dir;
+    p.headRx -= W.fly * (flightMode === 'land' ? -0.08 : 0.16);
+    if (flightMode === 'swoop' || flightMode === 'carry') {
+      p.legLx += W.fly * (flightMode === 'swoop' ? 0.42 : 0.25);
+      p.legRx += W.fly * (flightMode === 'swoop' ? 0.42 : 0.25);
+    } else {
+      p.legLx -= W.fly * 0.25; p.legRx -= W.fly * 0.25;
+    }
+    if ((act === 'fly' || st.flight) && ms > (st.flapAt || 0)) {
+      st.flapAt = ms + (flightMode === 'takeoff' ? 230 : 340);
+      sounds.play('flap');
+    }
+  }
+  if (W.screech > 0.001) {
+    p.bodyRx -= W.screech * 0.15;
+    p.headRx -= W.screech * 0.32;
+    p.headRz += W.screech * 0.06 * Math.sin(t * 28);
+    if (act === 'screech' && !st.screechFired && ms - st.action.start > 180) {
+      st.screechFired = true;
+      const h = headTopPx();
+      for (let i = 0; i < 6; i++) {
+        const a = -Math.PI * (0.15 + 0.7 * (i / 5));
+        physParticle('crumb', { x: h.x, y: h.y + 18, vx: Math.cos(a) * 230, vy: Math.sin(a) * 210, g: 120, drag: 2.2, life: 600, color: i % 2 ? '#1b1c22' : '#f7f6f2', w: 6, h: 6 });
+      }
+    }
+  }
+  const tinerEl = act === 'tiner' ? ms - st.action.start : 0;
+  const tinerK = act === 'tiner' ? clamp(tinerEl / st.action.dur, 0, 1) : 0;
+  if (W.tiner > 0.001) {
+    if (tinerK < 0.45) {
+      const inh = Math.sin(tinerK / 0.45 * Math.PI * 2);
+      p.headRx += W.tiner * (0.20 + 0.08 * inh);
+      p.bodyRx += W.tiner * 0.06;
+      if (act === 'tiner' && st.tinerStep === 0 && tinerK > 0.18) { st.tinerStep = 1; sounds.play('yawn'); }
+    } else {
+      p.headRx -= W.tiner * 0.14;
+      p.headRz += W.tiner * 0.28 * Math.sin(t * TAU * 1.4);
+      p.bodyRz += W.tiner * 0.12 * Math.sin(t * TAU * 1.4 + 0.8);
+      if (act === 'tiner' && st.tinerStep === 1) { st.tinerStep = 2; sounds.play('dizzy'); heart(); }
+    }
+  }
+  // Cow custom animations: moo, graze, milk
+  if (W.moo > 0.001) {
+    p.bodyRx -= W.moo * 0.14;
+    p.headRx -= W.moo * 0.34;
+    p.headRz += W.moo * 0.07 * Math.sin(t * 10);
+  }
+  if (W.graze > 0.001) {
+    p.bodyRx += W.graze * 0.38;
+    p.headRx += W.graze * (0.36 + 0.08 * Math.sin(t * TAU * 3.4));
+    p.earL += W.graze * 0.16 * Math.sin(t * 11);
+    p.earR -= W.graze * 0.16 * Math.sin(t * 11);
+    if (act === 'graze' && ms > (st.grazeNext || 0)) {
+      st.grazeNext = ms + 360;
+      const mp = headTopPx(); crumbs(mp.x, mp.y + 84, 3);
+    }
+  }
+  if (W.milk > 0.001) {
+    p.bodyRz += W.milk * 0.07 * Math.sin(t * TAU * 1.2);
+    p.headRz -= W.milk * 0.08 * Math.sin(t * TAU * 1.2);
+  }
+  // Seal custom animations: clap, balance, slide
+  if (W.clap > 0.001) {
+    p.bodyRx -= W.clap * 0.10;
+    p.lift += W.clap * 0.03 * Math.abs(Math.sin(t * 14));
+    p.headRz += W.clap * 0.09 * Math.sin(t * 14);
+    if (act === 'clap' && ms > (st.clapAt || 0)) { st.clapAt = ms + 560; sounds.play('clap'); }
+  }
+  if (W.balance > 0.001) {
+    p.headRx -= W.balance * 0.42;
+    p.bodyRz += W.balance * 0.08 * Math.sin(t * TAU * 0.9);
+    p.headRz -= W.balance * 0.08 * Math.sin(t * TAU * 0.9);
+  }
+  if (W.slide > 0.001) {
+    p.lift -= W.slide * 0.06;
+    p.bodyRx += W.slide * 0.62;
+    p.headRx -= W.slide * 0.48;
+    p.bodyRz += W.slide * 0.09 * Math.sin(t * 12);
+  }
+  // Universal character-specific screen smash + cracked glass glitch!
+  const crackK = act === 'crack' ? clamp((ms - st.action.start) / st.action.dur, 0, 1) : 0;
+  let lungeZ = 0;
+  if (W.crack > 0.001) {
+    if (crackK < 0.24) {
+      const wu = crackK / 0.24;
+      p.bodyRx -= W.crack * (isCow ? -0.18 : 0.24) * wu;
+      if (isCow) p.headRx += W.crack * 0.42 * wu; // Cow lowers horns!
+      else p.headRx -= W.crack * 0.18 * wu;
+      p.lift += W.crack * 0.04 * wu;
+      lungeZ = -0.14 * wu;
+    } else if (crackK < 0.36) {
+      const stg = (crackK - 0.24) / 0.12;
+      const slamCurve = Math.sin(stg * Math.PI * 0.5);
+      lungeZ = 0.62 * slamCurve;
+      p.bodyRx += W.crack * (isCow ? 0.32 : 0.22) * slamCurve;
+      if (isCow) p.headRx += W.crack * 0.36 * slamCurve;
+      if (act === 'crack' && !st.crackFired && crackK >= 0.32) {
+        st.crackFired = true; squash = 0.92; sounds.play('crack'); spawnScreenCrack();
+      }
+    } else {
+      const rec = 1 - smooth01((crackK - 0.36) / 0.32);
+      lungeZ = 0.62 * rec;
+      p.bodyRx -= W.crack * 0.12 * rec;
+      p.headRz += W.crack * 0.14 * Math.sin(t * 24) * rec;
+    }
+  }
 
   // ---- apply
-  const sq = squash * 0.16;
+  const sq = squash * (isGorilla ? 0.2 : 0.16);
   N.Panda.position.y = N.Panda.userData.rest.p.y + p.lift;
-  N.Panda.scale.set(1 + sq * 0.6, (1 - sq) * (1 + breath * breathA * 0.3), 1 + sq * 0.6);
+  N.Panda.position.z = (N.Panda.userData.rest.p.z || 0) + lungeZ * W.crack;
+  const crackScale = 1 + 0.22 * Math.max(0, lungeZ) * W.crack;
+  N.Panda.scale.set((1 + sq * 0.6) * crackScale, (1 - sq) * (1 + breath * breathA * 0.3) * crackScale, (1 + sq * 0.6) * crackScale);
   setRot(N.Body, p.bodyRx, p.bodyRy, p.bodyRz);
-  N.Body.scale.set(1, 1 + breath * breathA, 1);
+  const beatSwell = W.beat > 0.01 ? W.beat * 0.045 * Math.abs(Math.sin(beatPh)) : 0;
+  const roarSwell = W.roar * 0.065 + W.flex * 0.045 + (W.tiner > 0.01 && tinerK < 0.45 ? W.tiner * 0.05 * Math.abs(Math.sin(t * 9)) : 0);
+  N.Body.scale.set(1 + beatSwell + roarSwell, 1 + breath * breathA + beatSwell * 0.5 + roarSwell * 0.4, 1 + beatSwell * 1.4 + roarSwell);
   setRot(N.Head, p.headRx, p.headRy, p.headRz);
   { const k = W.squish * (1 + 0.25 * wob); N.Head.scale.set(1 + 0.075 * k, 1 - 0.06 * k, 1 + 0.03 * k); }
   if (W.belly > 0.01) N.Body.scale.set(1 + W.belly * 0.045 * Math.sin(t * 17), 1 + breath * breathA - W.belly * 0.03 * Math.sin(t * 17), 1 + W.belly * 0.03);
@@ -825,7 +1135,88 @@ function animate(dt) {
   const L = { x: arms.L.rest.x + p.armLx, y: arms.L.rest.y, z: arms.L.rest.z + p.armLz };
   mixPose(R, { x: -1.2 - 0.1 * type2, y: 0, z: 0.28 }, W.work); mixPose(L, { x: -1.2 + 0.1 * type2, y: 0, z: -0.28 }, W.work);
   mixPose(R, { x: 0.1, y: 0, z: -1.25 - 0.15 * sway9 }, W.hold); mixPose(L, { x: 0.1, y: 0, z: 1.25 + 0.15 * Math.sin(t * 9 + 1) }, W.hold);
-  if (W.eat > 0.01 && N.Bamboo && (N.Mouth_Open || N.Mouth_Smile)) {
+  if (W.fly > 0.01) {
+    const wingZ = 1.68 + 0.56 * flap;
+    const wingX = flightMode === 'swoop' ? -0.45 : 0.22 + 0.25 * Math.cos(flapPh);
+    mixPose(L, { x: wingX, y: 0, z: wingZ }, W.fly);
+    mixPose(R, { x: wingX, y: 0, z: -wingZ }, W.fly);
+  }
+  if (W.screech > 0.01) {
+    mixPose(L, { x: 0.25, y: 0, z: 2.05 + 0.15 * Math.sin(t * 20) }, W.screech);
+    mixPose(R, { x: 0.25, y: 0, z: -2.05 - 0.15 * Math.sin(t * 20) }, W.screech);
+  }
+  if (W.tiner > 0.01) {
+    const canRaise = tinerK < 0.48 ? smooth01(tinerK / 0.18) : Math.max(0, 1 - (tinerK - 0.48) / 0.22);
+    mixPose(R, { x: -1.35 * canRaise, y: 0, z: 0.25 * canRaise }, W.tiner);
+    mixPose(L, { x: 0.15, y: 0, z: 0.45 + 0.25 * Math.sin(t * 7) }, W.tiner);
+  }
+  if (W.moo > 0.01) {
+    mixPose(L, { x: 0.1, y: 0, z: 0.72 + 0.12 * Math.sin(t * 8) }, W.moo);
+    mixPose(R, { x: 0.1, y: 0, z: -0.72 - 0.12 * Math.sin(t * 8) }, W.moo);
+  }
+  if (W.graze > 0.01) {
+    mixPose(L, { x: -0.25, y: 0, z: 0.22 }, W.graze);
+    mixPose(R, { x: -0.25, y: 0, z: -0.22 }, W.graze);
+  }
+  if (W.milk > 0.01) {
+    mixPose(R, { x: -1.22, y: 0, z: -0.22 }, W.milk);
+    mixPose(L, { x: 0.15, y: 0, z: 1.55 + 0.22 * Math.sin(t * 7) }, W.milk);
+  }
+  if (W.clap > 0.01) {
+    const clp = 0.55 * (0.5 + 0.5 * Math.sin(t * 20));
+    mixPose(L, { x: -1.25, y: 0, z: 0.85 - clp }, W.clap);
+    mixPose(R, { x: -1.25, y: 0, z: -0.85 + clp }, W.clap);
+  }
+  if (W.balance > 0.01) {
+    mixPose(L, { x: 0.1, y: 0, z: 1.15 + 0.15 * Math.sin(t * 4) }, W.balance);
+    mixPose(R, { x: 0.1, y: 0, z: -1.15 - 0.15 * Math.sin(t * 4) }, W.balance);
+  }
+  if (W.slide > 0.01) {
+    mixPose(L, { x: 0.85, y: 0, z: 0.65 + 0.35 * Math.sin(t * 14) }, W.slide);
+    mixPose(R, { x: 0.85, y: 0, z: -0.65 - 0.35 * Math.sin(t * 14) }, W.slide);
+  }
+  if (W.crack > 0.01) {
+    const strike = crackK >= 0.24 && crackK < 0.48;
+    if (isEagle) {
+      mixPose(L, { x: strike ? 0.35 : -0.35, y: 0, z: strike ? 2.25 : 0.85 }, W.crack);
+      mixPose(R, { x: strike ? 0.35 : -0.35, y: 0, z: strike ? -2.25 : -0.85 }, W.crack);
+    } else if (isCow) {
+      mixPose(L, { x: strike ? -0.9 : 0.45, y: 0, z: strike ? 1.1 : 0.3 }, W.crack);
+      mixPose(R, { x: strike ? -0.9 : 0.45, y: 0, z: strike ? -1.1 : -0.3 }, W.crack);
+    } else {
+      const aX = strike ? -1.55 : -0.25, aZ = strike ? 0.25 : 1.55;
+      mixPose(L, { x: aX, y: 0, z: aZ }, W.crack);
+      mixPose(R, { x: aX, y: 0, z: -aZ }, W.crack);
+    }
+  }
+  if (W.beat > 0.01) {
+    const y0 = N.Panda.position.y + 0.26;
+    const hitL = Math.max(0, Math.sin(beatPh)), hitR = Math.max(0, -Math.sin(beatPh));
+    const poseL = aimArm(N.Arm_L, _ik.set(0.06 + (1 - hitL) * 0.13, y0 + (1 - hitL) * 0.06, 0.25 + (1 - hitL) * 0.14));
+    const poseR = aimArm(N.Arm_R, _ik.set(-0.06 - (1 - hitR) * 0.13, y0 + (1 - hitR) * 0.06, 0.25 + (1 - hitR) * 0.14));
+    mixPose(L, poseL, W.beat); mixPose(R, poseR, W.beat);
+    if (act === 'beat') {
+      const idx = Math.floor(beatPh / Math.PI);
+      if (idx > (st.beatCount ?? -1)) {
+        st.beatCount = idx; sounds.play('beat'); squash = Math.max(squash, 0.1);
+        const h = headTopPx();
+        physParticle('crumb', { x: h.x + rand(-18, 18), y: h.y + 72, vx: rand(-90, 90), vy: rand(-80, -20), g: 240, drag: 1.5, life: 420, color: '#ffcf4a', w: 5, h: 5 });
+      }
+    }
+  }
+  mixPose(R, { x: -0.55, y: 0, z: -1.65 - 0.12 * Math.sin(t * 22) }, W.roar);
+  mixPose(L, { x: -0.55, y: 0, z: 1.65 + 0.12 * Math.sin(t * 22) }, W.roar);
+  mixPose(R, { x: -1.35, y: 0, z: -1.25 - 0.14 * Math.sin(t * TAU * 1.7) }, W.flex);
+  mixPose(L, { x: -1.35, y: 0, z: 1.25 + 0.14 * Math.sin(t * TAU * 1.7) }, W.flex);
+  if (W.pound > 0.01) {
+    const slamArm = poundK < 0.42
+      ? { x: -0.2, y: 0, z: 2.85 }
+      : { x: -0.95, y: 0, z: 0.32 };
+    mixPose(L, slamArm, W.pound);
+    mixPose(R, { x: slamArm.x, y: 0, z: -slamArm.z }, W.pound);
+  }
+  const food = isGorilla ? (N.Banana || N.Bamboo) : (isEagle || isSeal) ? (N.Fish || N.Bamboo) : isCow ? (N.Grass || N.Bamboo) : N.Bamboo;
+  if (W.eat > 0.01 && food && (N.Mouth_Open || N.Mouth_Smile)) {
     if (ep) {
       N.Panda.updateMatrixWorld(true);
       (N.Mouth_Open || N.Mouth_Smile).getWorldPosition(_m); _m.z -= 0.012; _m.y -= 0.004;
@@ -838,12 +1229,20 @@ function animate(dt) {
       else _tp.copy(_tr).lerp(_m, ep.c);                              // top of the stalk
       if (chewing) _tp.y += 0.006 * chewOsc;
       e.top = _tp.clone(); e.len = len; e.grow = ep.phase === 'reach' ? ep.k : 1;
-      _gp.copy(_tp).addScaledVector(EAT_AXIS, -len);                // grip (bamboo pivot)
+      _gp.copy(_tp).addScaledVector(EAT_AXIS, -len);                // grip (food pivot)
       e.grip = _gp.clone();
       if (ep.phase === 'finish') {                                    // pat the full belly
         const pat = 0.018 * Math.sin(t * TAU * 3), y0 = N.Panda.position.y + 0.21;
         e.R = aimArm(N.Arm_R, _ik.set(-0.06, y0 + pat, 0.34)); e.L = aimArm(N.Arm_L, _ik.set(0.06, y0 - pat, 0.34));
-        if (!e.said && ep.k > 0.2) { e.said = true; heart(); setTimeout(heart, 250); say(pick(['Mmm, nefis!', 'Çıtır çıtır! 🎋', 'Oh be, doydum!', 'Bambu gibisi yok!']), 2200); sounds.play('giggle'); }
+        if (!e.said && ep.k > 0.2) {
+          e.said = true; heart(); setTimeout(heart, 250);
+          const eatLines = isGorilla ? ['Mmm, nefis muz!', 'Tam kıvamında! 🍌', 'Oh be, güç topladım! 💪', 'Muz gibisi yok!']
+            : isEagle ? ['Taze balık gibisi yok! 🐟', 'Boğaz balığı nefis! 🦅', 'Karnım doydu!']
+              : isCow ? ['Mis gibi taze çayır! 🌿', 'Möö, nefis ot! 🐮', 'EGE doydu!']
+                : isSeal ? ['Taze ringa nefis! 🐟', 'Arf arf, bayıldım! 🦭', 'Karnım doydu! 💙']
+                  : ['Mmm, nefis!', 'Çıtır çıtır! 🎋', 'Oh be, doydum!', 'Bambu gibisi yok!'];
+          say(pick(eatLines), 2200); sounds.play('giggle');
+        }
       } else {
         const lowR = _ik.copy(_gp).addScaledVector(EAT_AXIS, Math.min(len * 0.55, 0.12)); lowR.x -= 0.03; lowR.z += 0.03;
         e.R = aimArm(N.Arm_R, lowR);
@@ -904,22 +1303,36 @@ function animate(dt) {
   const earT = clamp(hop.v * 0.09, -0.3, 0.3) + W.walk * 0.05 * Math.sin(2 * walkPh) + (st.held ? 0.12 * Math.sin(t * 7) : 0);
   earSpring.v += ((earT - earSpring.x) * 140 - earSpring.v * 10) * dt; earSpring.x += earSpring.v * dt;
   setRot(N.Ear_L, earSpring.x, 0, p.earL); setRot(N.Ear_R, earSpring.x, 0, p.earR);
-  if (N.Tail) setRot(N.Tail, 0, 0, 0.25 * Math.sin(t * 2) * (1 - W.sleep));
+  if (N.Tail) setRot(N.Tail, W.fly * (-0.35 + 0.15 * flap) + W.slide * 0.22 * Math.sin(t * 14), 0, (0.25 + W.moo * 0.55 + W.graze * 0.45) * Math.sin(t * (W.moo > 0.3 ? 9 : 2)) * (1 - W.sleep));
 
   // ---- face
   const dizzy = W.dizzy > 0.5, sleeping = W.sleep > 0.5;
-  const happyEyes = W.happy > 0.5 || W.squish > 0.5 || W.belly > 0.5 || W.tickle > 0.5 || W.five > 0.5 || W.cradle > 0.5 || (signOn && st.sign.kind === 'done' && ms - st.sign.since < 2500) || W.dance > 0.5 || (W.eat > 0.5 && (chewing || ep?.phase === 'finish'));
-  const strain = W.hang > 0.5 && (pullK > 0 || Math.sin(t * TAU * 0.45) > 0.3);
+  const happyEyes = W.happy > 0.5 || W.squish > 0.5 || W.belly > 0.5 || W.tickle > 0.5 || W.five > 0.5 || W.cradle > 0.5 || W.beat > 0.5 || W.flex > 0.5 || W.milk > 0.5 || W.clap > 0.5 || W.balance > 0.5 || (signOn && st.sign.kind === 'done' && ms - st.sign.since < 2500) || W.dance > 0.5 || (W.eat > 0.5 && (chewing || ep?.phase === 'finish'));
+  const strain = (W.hang > 0.5 && (pullK > 0 || Math.sin(t * TAU * 0.45) > 0.3)) || (W.pound > 0.5 && poundK > 0.42) || (W.tiner > 0.5 && tinerK < 0.45) || (W.crack > 0.5 && crackK > 0.2 && crackK < 0.45);
   const closed = !dizzy && (sleeping || ms < st.blinkUntil || W.sad > 0.5 || ms < st.yawnUntil - 400 || strain || W.peek > 0.5 || (W.sneeze > 0.5 && snzK > 0.25 && snzK < 0.7) || (W.snow > 0.5 && shiver));
   setVis('Eyes_Dizzy', dizzy);
   setVis('Eyes_Closed', closed);
   setVis('Eyes_Happy', !dizzy && !closed && happyEyes);
   setVis('Eyes_Open', !dizzy && !closed && !happyEyes);
   const talking = ms < st.talkUntil && Math.sin(t * TAU * 6) > -0.1;
-  const mouthOpen = talking || ms < st.yawnUntil || W.hold > 0.5 || (W.eat > 0.5 && ep && ((ep.phase === 'approach' && ep.c > 0.35 && ep.c < 0.97) || (chewing && chewOsc > 0.1))) || (W.happy > 0.5 && ms < st.happyUntil) || W.dance > 0.5 || W.belly > 0.5 || W.tickle > 0.5 || (st.squeezing && W.squish > 0.5) || W.hang > 0.5 || (W.snow > 0.5 && !shiver) || (W.sneeze > 0.5 && snzK > 0.4 && snzK < 0.6) || (W.reach > 0.5 && hop.y > 0.05);
+  const mouthOpen = talking || ms < st.yawnUntil || W.hold > 0.5 || W.carried > 0.5 || W.beat > 0.5 || W.roar > 0.5 || W.screech > 0.5 || W.moo > 0.5 || (W.graze > 0.5 && Math.sin(t * 14) > 0) || W.clap > 0.5 || (W.eat > 0.5 && ep && ((ep.phase === 'approach' && ep.c > 0.35 && ep.c < 0.97) || (chewing && chewOsc > 0.1))) || (W.happy > 0.5 && ms < st.happyUntil) || W.dance > 0.5 || W.belly > 0.5 || W.tickle > 0.5 || (st.squeezing && W.squish > 0.5) || W.hang > 0.5 || (W.snow > 0.5 && !shiver) || (W.sneeze > 0.5 && snzK > 0.4 && snzK < 0.6) || (W.reach > 0.5 && hop.y > 0.05);
   setVis('Mouth_Open', mouthOpen); setVis('Mouth_Smile', !mouthOpen);
-  if (N.Mouth_Open && mouthOpen) { const k = ms < st.yawnUntil ? 1.6 : talking ? 0.7 + 0.4 * Math.abs(Math.sin(t * TAU * 6)) : 1; N.Mouth_Open.scale.set(st.squeezing ? 0.6 : 1, W.eat > 0.5 && chewing ? 0.55 : W.eat > 0.5 && ep ? 1.15 : st.squeezing ? 0.7 : W.tickle > 0.5 ? 1 + 0.25 * Math.abs(kick) : k, 1); }
-  const blushOn = S?.appearance?.blush !== false;
+  if (N.Beak_Lower) {
+    const beakOpen = W.screech > 0.5 ? 0.55 + 0.12 * Math.sin(t * 28) : ms < st.yawnUntil ? 0.55 : mouthOpen ? 0.34 : 0;
+    setRot(N.Beak_Lower, beakOpen, 0, 0);
+  }
+  if (N.Mouth_Open && mouthOpen) { const k = ms < st.yawnUntil ? 1.6 : (W.roar > 0.5 || W.screech > 0.5) ? 1.85 + 0.15 * Math.sin(t * 28) : W.beat > 0.5 ? 1.15 + 0.25 * Math.sin(beatPh * 0.5) : talking ? 0.7 + 0.4 * Math.abs(Math.sin(t * TAU * 6)) : 1; N.Mouth_Open.scale.set(st.squeezing ? 0.6 : W.roar > 0.5 ? 1.25 : 1, W.eat > 0.5 && chewing ? 0.55 : W.eat > 0.5 && ep ? 1.15 : st.squeezing ? 0.7 : W.tickle > 0.5 ? 1 + 0.25 * Math.abs(kick) : k, 1); }
+  // gorilla & eagle animated eyebrows
+  if (N.Brow_L && N.Brow_R) {
+    const browPulse = ms < (st.browWiggleUntil || 0) ? 0.018 * Math.sin(t * 28) : 0;
+    const liftY = 0.016 * Math.max(W.happy, W.beat, W.wave, W.dance, W.flex, W.roar, W.screech) - 0.010 * Math.max(W.work, W.think, W.hang, W.pound, W.fly) + browPulse;
+    const tilt = 0.18 * Math.max(W.work, W.think, W.hang, W.pound, W.roar * 0.8, W.screech * 0.9, W.fly * 0.7) - 0.18 * W.sad + (dizzy ? 0.22 * Math.sin(t * 14) : 0);
+    N.Brow_L.position.y = N.Brow_L.userData.rest.p.y + liftY;
+    N.Brow_R.position.y = N.Brow_R.userData.rest.p.y + liftY;
+    setRot(N.Brow_L, 0, 0, -tilt);
+    setRot(N.Brow_R, 0, 0, dizzy ? -tilt : tilt);
+  }
+  const blushOn = charAppearance().blush !== false;
   setVis('Blush_L', blushOn); setVis('Blush_R', blushOn);
   if (blushOn && N.Blush_L) { const b = 1 + 0.25 * W.happy + 0.55 * W.squish + 0.2 * (W.belly + W.tickle) + (chewing ? 0.18 + 0.08 * Math.abs(chewOsc) : 0); N.Blush_L.scale.setScalar(b); N.Blush_R.scale.setScalar(b); }
   setVis('NightCap', W.sleep > 0.35 && (!wardrobe || wardrobe.headClear()));
@@ -950,19 +1363,62 @@ function animate(dt) {
     N.Sign.position.copy(_w).sub(_sv);
   }
   const bam = st.eat;
-  setVis('Bamboo', W.eat > 0.3 && !!bam?.grip && bam.lf > 0.04);
-  if (N.Bamboo?.visible) {
-    // stalk from the grip toward the mouth; bites shorten it from the top
-    _w.copy(bam.grip); N.Props.worldToLocal(_w); N.Bamboo.position.copy(_w);
-    N.Bamboo.quaternion.setFromUnitVectors(_up, EAT_AXIS);
-    const sc = bambooScale * bam.grow;
-    N.Bamboo.scale.set(sc * 1.55, sc * bam.lf, sc * 1.55); // a bit chunkier than the model so it reads at this size
+  const foodVis = W.eat > 0.3 && !!bam?.grip && bam.lf > 0.04;
+  if (food) {
+    if (N.Bamboo && N.Bamboo !== food) N.Bamboo.visible = false;
+    if (N.Banana && N.Banana !== food) N.Banana.visible = false;
+    if (N.Fish && N.Fish !== food) N.Fish.visible = false;
+    if (N.Grass && N.Grass !== food) N.Grass.visible = false;
+    food.visible = foodVis;
+    if (food.visible) {
+      // stalk/banana/fish/grass from the grip toward the mouth; bites shorten it from the top
+      _w.copy(bam.grip); N.Props.worldToLocal(_w); food.position.copy(_w);
+      food.quaternion.setFromUnitVectors(_up, EAT_AXIS);
+      const sc = bambooScale * bam.grow;
+      food.scale.set(sc * (isGorilla || isEagle || isCow || isSeal ? 1.35 : 1.55), sc * bam.lf, sc * (isGorilla || isEagle || isCow || isSeal ? 1.35 : 1.55));
+    }
+  }
+  if (N.Grass && W.graze > 0.15) {
+    N.Grass.visible = true;
+    N.Grass.position.set(0, 0, 0.32);
+    N.Grass.rotation.set(0, 0, 0.08 * Math.sin(t * 9));
+    N.Grass.scale.setScalar(Math.min(1.15, W.graze * 1.4));
+  }
+  if (N.Milk) {
+    const showMilk = W.milk > 0.15;
+    N.Milk.visible = showMilk;
+    if (showMilk && N.Hand_R_Socket) {
+      N.Hand_R_Socket.getWorldPosition(_w); N.Props.worldToLocal(_w);
+      N.Milk.position.copy(_w); N.Milk.position.y -= 0.04;
+      N.Milk.rotation.set(0.18, 0, -0.2);
+      N.Milk.scale.setScalar(Math.min(1.05, W.milk * 1.3));
+    }
+  }
+  if (N.BeachBall) {
+    const showBall = W.balance > 0.15;
+    N.BeachBall.visible = showBall;
+    if (showBall && N.Nose) {
+      N.Nose.getWorldPosition(_w); N.Props.worldToLocal(_w);
+      N.BeachBall.position.set(_w.x, _w.y + 0.155 + 0.015 * Math.sin(t * TAU * 2.2), _w.z + 0.02);
+      N.BeachBall.rotation.set(0.25 * Math.sin(t * 2), t * 2.8, 0.25 * Math.cos(t * 2));
+      N.BeachBall.scale.setScalar(Math.min(1, W.balance * 1.3));
+    }
+  }
+  if (N.Tiner_Can) {
+    const showTiner = W.tiner > 0.18 && tinerK < 0.72;
+    N.Tiner_Can.visible = showTiner;
+    if (showTiner && N.Hand_R_Socket) {
+      N.Hand_R_Socket.getWorldPosition(_w); N.Props.worldToLocal(_w);
+      N.Tiner_Can.position.copy(_w); N.Tiner_Can.position.y -= 0.06;
+      N.Tiner_Can.rotation.set(0.15, -0.3, -0.25);
+      N.Tiner_Can.scale.setScalar(Math.min(1, W.tiner * 1.4));
+    }
   }
   if (shadow) {
-    const air = p.lift + (st.held ? 0.4 : 0);
-    shadow.visible = !st.held && !st.falling;
-    shadow.scale.setScalar(clamp(1 - air * 0.8, 0.4, 1) * (1 - W.ledge * 0.3));
-    shadow.material.opacity = clamp(1 - air, 0.3, 1) * (1 - W.ledge * 0.45);
+    const air = p.lift + (st.held || st.carried ? 0.4 : 0);
+    shadow.visible = !st.held && !st.falling && !st.carried;
+    shadow.scale.setScalar(clamp(1 - air * 0.8, 0.35, 1) * (1 - W.ledge * 0.3));
+    shadow.material.opacity = clamp(1 - air, 0.2, 1) * (1 - W.ledge * 0.45);
   }
 
   updateStars(dizzy, t);
@@ -1037,11 +1493,12 @@ function calibrate() {
     const pivotY = N.Leg_L.getWorldPosition(new THREE.Vector3()).y - N.Panda.position.y;
     standLift = Math.max(0.03, Math.min(0.3, reach * 0.92 - pivotY));
   }
-  if (N.Bamboo) {
-    // top of the stalk above its pivot, in the bamboo's own space: scale it so ~0.26 sticks
+  const food = isGorilla ? (N.Banana || N.Bamboo) : (isEagle || isSeal) ? (N.Fish || N.Bamboo) : isCow ? (N.Grass || N.Bamboo) : N.Bamboo;
+  if (food) {
+    // top of the food above its pivot, in its own space: scale it so ~0.26 sticks
     // out above the grip (the paws can reach that far below the mouth)
-    const inv = new THREE.Matrix4().copy(N.Bamboo.matrixWorld).invert(); let top = 0;
-    N.Bamboo.traverse(o => { if (!o.isMesh || o.userData.isOutline) return; o.geometry.computeBoundingBox(); const b = o.geometry.boundingBox.clone().applyMatrix4(o.matrixWorld).applyMatrix4(inv); top = Math.max(top, b.max.y); });
+    const inv = new THREE.Matrix4().copy(food.matrixWorld).invert(); let top = 0;
+    food.traverse(o => { if (!o.isMesh || o.userData.isOutline) return; o.geometry.computeBoundingBox(); const b = o.geometry.boundingBox.clone().applyMatrix4(o.matrixWorld).applyMatrix4(inv); top = Math.max(top, b.max.y); });
     if (top > 0.05) { bambooTop = top; bambooScale = 0.26 / top; }
   }
   if (N.Sign && N.Hand_R_Socket && N.Arm_R) calibrateSign();
@@ -1109,17 +1566,29 @@ function lifeTick() {
     if (ms > st.ledge.until || !VP.ledge) endLedge();
     return;
   }
-  if (game || st.status !== 'idle' || st.action || st.walking) return;
+  if (game || st.status !== 'idle' || st.action || st.walking || st.flight || st.carried) return;
   const k = activityScale();
   // been up on a window for a while: jump back down
   if (VP.seat === 'window' && ms > st.seatLeaveAt) { st.seatLeaveAt = ms + 20000; api.invoke('pet:hop-down'); return; }
-  if (b.wander && ms > st.nextWander) { st.nextWander = ms + rand(30000, 80000) * k; requestWalk(false); return; }
+  if (b.wander && ms > st.nextWander) {
+    st.nextWander = ms + rand(30000, 80000) * k;
+    if (isEagle && Math.random() < 0.45) { api.invoke('pet:fly', Math.random() < 0.5 ? -1 : 1, rand(220, 560)); return; }
+    requestWalk(false); return;
+  }
   if (ms > st.nextIdle) {
     st.nextIdle = ms + rand(25000, 60000) * k;
-    const options = ['wave', 'eat', 'stretch', 'ears', 'look', 'hop'];
+    const options = isGorilla
+      ? ['wave', 'eat', 'stretch', 'beat', 'flex', 'look', 'hop']
+      : isEagle
+        ? ['wave', 'eat', 'stretch', 'screech', 'fly', 'tiner', 'look', 'hop']
+        : isCow
+          ? ['wave', 'eat', 'moo', 'graze', 'milk', 'stretch', 'ears', 'look', 'hop']
+          : isSeal
+            ? ['wave', 'eat', 'clap', 'balance', 'slide', 'stretch', 'look', 'hop']
+            : ['wave', 'eat', 'stretch', 'ears', 'look', 'hop'];
     if (VP.ledge) options.push('ledge', 'ledge');
     if (VP.seat !== 'window' && ms > st.nextVisit && S?.behavior?.windowSeats !== false && S?.behavior?.windowVisits !== false) options.push('visit');
-    if (S?.behavior?.activity === 'playful') options.push('dance', 'spin', 'jump');
+    if (S?.behavior?.activity === 'playful') options.push('dance', 'spin', 'jump', 'crack', ...(isGorilla ? ['beat', 'roar', 'flex', 'pound'] : isEagle ? ['screech', 'fly', 'tiner'] : isCow ? ['moo', 'graze', 'milk'] : isSeal ? ['clap', 'balance', 'slide'] : []));
     if (b.visitors !== false && ms > st.nextVisitor) options.push('visitor', 'visitor');
     const a = pick(options);
     if (a === 'ears') { earWiggleUntil = ms + 700; }
@@ -1146,18 +1615,22 @@ function hitPanda(cx, cy) {
   const hits = raycaster.intersectObjects(targets, true).filter(h => !h.object.userData.isOutline && isShown(h.object));
   if (!hits.length) return null;
   const h = hits[0];
-  let o = h.object, part = 'body', item = false;
+  let o = h.object, part = 'body', item = false, itemKind = '';
   while (o) {
     const n = o.name || '';
     if (n === 'Sign') return 'sign';
-    if (n.startsWith('Accessory_')) item = true;
+    if (n.startsWith('Accessory_')) { item = true; itemKind = n.slice(10); }
+    else if (!item && (n === 'Brow_L' || n === 'Brow_R')) return 'brow';
     else if (n === 'Head') { part = 'head'; break; }
     else if (!item && (n === 'Leg_L' || n === 'Leg_R')) return 'foot';
     else if (!item && (n === 'Ear_L' || n === 'Ear_R')) return n === 'Ear_L' ? 'earL' : 'earR';
     else if (!item && (n === 'Arm_L' || n === 'Arm_R')) return n === 'Arm_L' ? 'pawL' : 'pawR';
     o = o.parent;
   }
-  if (item) return part === 'head' ? 'head' : 'body';                    // a hat, the scarf: not the panda's skin
+  if (item) {
+    if (itemKind === 'lord_crown' || itemKind === 'crown') return 'crown';
+    return part === 'head' ? 'head' : 'body';                    // a hat, the scarf: not the skin
+  }
   if (part === 'head') {
     // the cheeks: around the blush spots (their places, so this works with the blush turned off)
     for (const b of [N.Blush_L, N.Blush_R]) if (b) { b.getWorldPosition(_bl); if (_bl.distanceTo(h.point) < CHEEK_R) return 'cheek'; }
@@ -1297,7 +1770,7 @@ function onClick(part) {
   if (r < 0.45) { happy(1000); sounds.play('giggle'); }
   else if (r < 0.7) { earWiggleUntil = t + 700; sounds.play('boop'); st.happyUntil = t + 700; }
   else if (r < 0.85) { doAction('wave'); }
-  else { happy(900); sounds.play('squeak'); if (Math.random() < 0.5) say(pick(['Hı?', 'Selam!', 'Bambu var mı?', 'Hihi', 'Buradayım!', 'Beni mi çağırdın?', 'Dürttün mü beni? 😄', 'Pıt!', 'Efendim efendim!']), 1800); }
+  else { happy(900); sounds.play('squeak'); if (Math.random() < 0.5) say(pick(isGorilla ? ['Hı?', 'Selam!', 'Muz var mı?', 'Uga!', 'Buradayım!', 'Güç bende!', 'Dürttün mü beni? 😄', 'Efendim!'] : ['Hı?', 'Selam!', 'Bambu var mı?', 'Hihi', 'Buradayım!', 'Beni mi çağırdın?', 'Dürttün mü beni? 😄', 'Pıt!', 'Efendim efendim!']), 1800); }
 }
 
 // ---------------------------------------------------------------------------------------------
@@ -1475,7 +1948,7 @@ const GAMES = {
   birds: { name: 'Kuş avı', intro: 'Kuş avı! Bir kuş tepemden geçerken bana tıkla, zıplayıp yakalayayım 🐦 Bitirmek için beni salla.' },
   peek: { name: 'Ce-ee', intro: 'Ce-ee oynayalım! Gözlerimi kapatınca bana tıkla, beni bul 🙈 Bitirmek için beni salla.' },
 };
-const best = (k) => Number(localStorage.getItem(`pofuduk-best-${k}`) || 0);
+const best = (k) => Number(localStorage.getItem(`pofuduk-best-${CHAR}-${k}`) ?? (!isGorilla ? localStorage.getItem(`pofuduk-best-${k}`) : 0) ?? 0);
 function startGame(kind) {
   if (!GAMES[kind] || !N || S?.behavior?.games === false) return;
   endGame(true);
@@ -1496,7 +1969,7 @@ function endGame(quiet, stopped = false) {
   for (const p of live) { if (p.sprite === 'ball') p.done = true; else if (p.hunt && p.state === '') letGo(p, 'flee'); }
   if (quiet) return;
   const key = g.kind, old = best(key), rec = g.score > old;
-  if (rec) localStorage.setItem(`pofuduk-best-${key}`, String(g.score));
+  if (rec) localStorage.setItem(`pofuduk-best-${CHAR}-${key}`, String(g.score));
   const unit = { ball: 'kere sektirdik', birds: 'kuş yakaladık', peek: 'kere beni buldun' }[key];
   const score = `${g.score} ${unit}! ${rec && old > 0 ? 'Yeni rekor! 🏆' : rec ? '🎉' : `(rekor: ${old})`}`;
   if (stopped) { say(g.score === 0 ? 'Tamam, oyunu bitirdik 👋' : `Oyun bitti! ${score}`, 2600); return; }
@@ -1569,8 +2042,46 @@ function dropBall() {
   } });
 }
 
-const TOUCH_LINES = {
+const TOUCH_LINES = isGorilla ? {
+  head: ['Başımı okşaman hoşuma gitti 🦍', 'Hı? Orman lordu burada!', 'Tepem kaşınıyordu, sağ ol!'],
+  brow: ['Hı? Lordun huzurundasın 👑', 'Kaşlarıma mı baktın?', 'Karizmatik bakışım nasıl? 😎'],
+  crown: ['Lord tacıma dokunabilirsin, ama düşürme 👑', 'Kral benim!', 'Bu taç bana çok yakışıyor, değil mi? 👑'],
+  cheek: ['Yanaklarım! 😳', 'Mıncık mıncık…', 'Hıh! …tamam, biraz daha sıkabilirsin.', 'Kocaman yanaklarım var, biliyorum 😌'],
+  belly: ['Dum dum! Çelik gibi! 💪', 'Göğsüm davul gibi, değil mi? 🦍', 'Gıdıklanmam… tamam birazcık 🤭'],
+  foot: ['Hahaha, ayaklarım olmaz!', 'Gıdı gıdı! Dur, dur! 😆', 'Ayak tabanlarım çok hassas!', 'Pes ediyorum!'],
+  ear: ['Kulağım çınladı!', 'Bir şey mi fısıldadın?', 'Kulaklarım küçük ama iyi duyar!'],
+  paw: ['Çak bir yumruk! 👊', 'Kaslara bak!', 'Beşlik! Bir daha!'],
+} : isEagle ? {
+  head: ['Kara Kartal tetikte! 🦅', 'Tüylerimi okşama, uçuşa geçerim!', 'Şampiyon Beşiktaş! 🖤🤍'],
+  brow: ['Kartal bakışı bu! 🦅', 'Kaşlarım keskin mi?', 'LORD atkımı gördün mü?'],
+  crown: ['Tacım parlıyor mu? 👑'],
+  cheek: ['Gagalamayayım dikkat et 😄', 'Yanaklarım yumuşak mı?', 'Pıt!'],
+  belly: ['Çarşı grubu burada! 🖤🤍', 'Gıdıklanmam ben! …tamam biraz 🤭', 'Balık yedim, karnım tok!'],
+  foot: ['Pençelerime dikkat et! 🦅', 'Gıdı gıdı! Dur, uçacağım şimdi!', 'Ayaklarım altın gibi!'],
+  ear: ['Kartal kulakları her şeyi duyar!'],
+  paw: ['Kanat çak! 🦅', 'Siyah beyaz!', 'Beşiktaşım benim!'],
+} : isCow ? {
+  head: ['Mööö! Başımı kaşıman harika 🐮', 'Boynuzlarıma dikkat et ama 😄', 'EGE atkım nasıl yakışmış mı? 💚'],
+  brow: ['İnek bakışı attım möö!'],
+  crown: ['Tacım parlıyor mu? 👑'],
+  cheek: ['Burnum yumuşacık mı? 😳', 'Pıt pıt!', 'Möö, daha çok sev!'],
+  belly: ['Karnım taze ot dolu! 🌿', 'Süt üretimi tam gaz 🥛', 'Gıdıklanıyorum hihi! 🤭'],
+  foot: ['Toynaklarımdan gıdıklanırım! 🐮', 'Dur dur, zıplamayayım!'],
+  ear: ['Kulaklarım sallandı! 🐮', 'Möö? Bir şey mi dedin?'],
+  paw: ['Toynak çak! 🐮', 'Süper süt gücü! 🥛', 'Hadi otlayalım! 🌿'],
+} : isSeal ? {
+  head: ['Arf arf! Başımı okşamaya devam et 🦭', 'Yumuşacık kürküm var, değil mi?', 'zephyrbabus atkım şekil olmuş 💙'],
+  brow: ['Tatlı baktım mı? 🥺'],
+  crown: ['Denizlerin prensi! 👑'],
+  cheek: ['Bıyıklarım gıdıklanıyor! 🦭', 'Yanaklarım tombik mi?', 'Arf!'],
+  belly: ['Göbeğim çok yumuşak, şap şap! 🦭', 'Hihi, kayasım geldi!', 'Ringa yedim çok tokum! 🐟'],
+  foot: ['Paletlerim gıdıklanıyor! 😆', 'Şap şap!', 'Yüzmek ister misin?'],
+  ear: ['Fok kulakları çok minik! 🦭'],
+  paw: ['Palet çak! 👏', 'Alkış ister misin? 🦭', 'zephyrbabus! 💙'],
+} : {
   head: ['Başımı okşamana bayılıyorum', 'Hı? Buradayım!', 'Tepem kaşınıyordu, sağ ol!'],
+  brow: ['Hı? Buradayım!'],
+  crown: ['Tacım parlıyor mu? 👑'],
   cheek: ['Yanaklarım! 😳', 'Mıncık mıncık…', 'Hıh! …tamam, biraz daha sıkabilirsin.', 'Yanaklarım pamuk gibi, biliyorum 😌', 'Pıt!'],
   belly: ['Hihi, göbeğim!', 'Gıdıklanıyorum! 🤭', 'Göbeğim bambu dolu, dikkat!', 'Davul gibi, değil mi? Dum dum!', 'Az önce yemek yedim ama…'],
   foot: ['Hahaha, ayaklarım olmaz!', 'Gıdı gıdı! Dur, dur! 😆', 'Ayak tabanlarım çok hassas!', 'Hiii, pes ediyorum!'],
@@ -1579,20 +2090,28 @@ const TOUCH_LINES = {
 };
 const touchSaid = {};
 const CLIMB_LINES = {
-  hang: ['Hıh! Yakaladım!', 'Az kalsın…', 'Bu pencere ne kadar yüksekmiş!', 'Tutundum, tutundum!', 'Bambu gücü!'],
+  hang: isGorilla ? ['Hıh! Yakaladım!', 'Goril tutuşu!', 'Bu pencere ne kadar yüksekmiş!', 'Tutundum, tutundum!'] : ['Hıh! Yakaladım!', 'Az kalsın…', 'Bu pencere ne kadar yüksekmiş!', 'Tutundum, tutundum!', 'Bambu gücü!'],
   pull: ['Hıııınk… hop!', 'Ve… yukarı!', 'Biraz daha…'],
-  slip: ['Ayy! Kaydım 😅', 'Bir dahakine!', 'Pati kaydı, ben iyiyim!', 'Pencere yağlıymış galiba…'],
+  slip: ['Ayy! Kaydım 😅', 'Bir dahakine!', 'Elim kaydı, ben iyiyim!', 'Pencere yağlıymış galiba…'],
 };
-// A touch on one part of the panda: true when it answered (the cheeks, the belly, a foot, an ear, a paw).
+// A touch on one part of the character: true when it answered.
 function touch(part, t) {
   let key = part;
   switch (part) {
     case 'cheek': st.squishUntil = t + 900; sounds.play('squeak'); if (Math.random() < 0.5) heart(); break;
-    case 'belly': st.bellyUntil = t + 1500; sounds.play('giggle'); break;
+    case 'brow': st.browWiggleUntil = t + 900; sounds.play('boop'); break;
+    case 'crown':
+      happy(1100, false); sounds.play('flex');
+      { const h = headTopPx(); particle('heart', '👑', [{ x: h.x - 10, y: h.y - 12, s: 0.6, o: 0 }, { x: h.x, y: h.y - 32, s: 1.2, o: 1, offset: 0.3 }, { x: h.x + 8, y: h.y - 54, s: 0.9, o: 0 }], 1100); }
+      break;
+    case 'belly':
+      if (isGorilla && !st.action && Math.random() < 0.55) { startAction('beat', 1500); break; }
+      st.bellyUntil = t + 1500; sounds.play(isGorilla ? 'beat' : 'giggle'); break;
     case 'foot': st.tickleUntil = t + 1800; sounds.play('giggle'); break;
     case 'earL': case 'earR': key = 'ear'; earWiggleUntil = t + 900; st.earTug = part === 'earL' ? 1 : -1; sounds.play('boop'); break;
     case 'pawL': case 'pawR':
       if (st.action || st.ledge || st.walking) return false;
+      if (isGorilla && Math.random() < 0.38) { key = 'paw'; startAction('flex', 2000); break; }
       key = 'paw'; st.fiveSide = part === 'pawL' ? 'L' : 'R'; st.fiveClapped = false; startAction('five', 1300); break;
     default: return false;
   }
@@ -1655,6 +2174,36 @@ api.on('pet:event', (m) => {
     if (m.on && m.pull && st.hang) { st.hang.pullAt = t; st.hang.pullMs = m.pull; sounds.play('squeak'); if (Math.random() < 0.4) say(pick(CLIMB_LINES.pull), 1400); }
     if (!m.on) { st.hang = null; if (m.slip) { sounds.play('whoosh'); say(pick(CLIMB_LINES.slip), 2200); } }
     st.lastInteraction = t;
+    return;
+  }
+  if (m.type === 'flight') {
+    if (m.phase) {
+      endLedge(); st.action = null; st.sleeping = false;
+      st.flight = { phase: m.phase, dir: m.dir || st.flight?.dir || 1 };
+      if (m.phase === 'takeoff') { sounds.play('flap'); squash = Math.max(squash, 0.35); }
+      if (m.phase === 'swoop') { sounds.play('screech'); }
+      if (m.phase === 'carry') {
+        say(pick(['Aldım gidiyorum! 🦅', 'Kartal teslimatı! 🖤🤍', 'Uçuyoruz!']), 2400);
+      }
+      if (m.phase === 'land') { sounds.play('flap'); }
+    } else {
+      st.flight = null;
+      squash = Math.max(squash, 0.35);
+      sounds.play('land');
+    }
+    return;
+  }
+  if (m.type === 'carried') {
+    st.carried = !!m.on;
+    if (m.on) {
+      endLedge(); st.action = null; st.sleeping = false;
+      sounds.play('squeak');
+      say(pick(isGorilla ? ['Hey! Lordu bıraksana! 🦍', 'Nereye uçuyoruz?!', 'İndir beni siyah beyazlı!'] : ['İmdaaat! Kartal beni kaçırıyor! 🐼', 'Bırak beniii!', 'Yüksekten korkarım! 😵']), 2800);
+    } else {
+      squash = Math.max(squash, 0.55);
+      sounds.play('land');
+      say(pick(isGorilla ? ['Bir daha yakala da göreyim! 😤', 'İniş tamamdır!'] : ['Oh be, yere indim!', 'Bir daha kaçırma beni! 😅']), 2200);
+    }
     return;
   }
   if (m.type === 'walk') {
@@ -1790,11 +2339,11 @@ function positionBubble() {
 
 async function start() {
   const state = await api.invoke('app:state');
-  S = state.settings; sounds.setSettings(S);
+  S = state.settings; sounds.setSettings(S); sounds.setCharacter(CHAR);
   HIT_MODE = !!state.platform && state.platform !== 'linux';
   INPUT_MASK = state.platform === 'linux';
   setupRenderer(S.appearance.quality);
-  const loaded = await loadPanda({ outline: true });
+  const loaded = await loadCharacter(CHAR, { outline: true });
   root = loaded.root; N = loaded.nodes; outlineMat = loaded.outlineMat;
   outlineMat.visible = S.appearance.outline !== false;
   scene.add(root);
@@ -1814,17 +2363,32 @@ async function start() {
   addSignPole();
   signTex = new SignTexture(N.Sign_FaceMesh);
   await document.fonts.load('900 40px Nunito').catch(() => {});
-  wardrobe = new Wardrobe({ nodes: N, scene, outlineMat });
+  wardrobe = new Wardrobe({ nodes: N, scene, outlineMat, character: CHAR });
   document.body.dataset.head = JSON.stringify(wardrobe.shape());     // for checks
+  document.body.dataset.character = CHAR;
   applyAccessory();
   if (S.sounds.taskDone === 'custom') applySettings(S);
   document.body.dataset.model = loaded.source;
   frame();
   updateShape(true);
   setInterval(lifeTick, 1000);
-  setTimeout(() => { if (!st.sleeping) { say(pick(['Merhaba! Ben ' + S.general.name + ' 🐼', 'Selam! Buradayım 🎋', 'Pofi geldi!']), 3200); happy(1200); } }, 900);
+  setTimeout(() => {
+    if (!st.sleeping) {
+      const greet = isGorilla
+        ? ['Merhaba! Ben ' + charName() + ' 🦍', 'Goril geldi! Muz var mı? 🍌', charName() + ' hazır! 💪']
+        : isEagle
+          ? ['Kara Kartal indi! 🦅', 'Şampiyon Beşiktaş! 🖤🤍', 'LORD Kartal burada!']
+          : isCow
+            ? ['Mööö! Ben ' + charName() + ' 🐮', 'EGE Çiftliğinden selam! 🌿', 'Taze süt var! 🥛']
+            : isSeal
+              ? ['Arf arf! Ben ' + charName() + ' 🦭', 'zephyrbabus sahnede! 💙', 'Alkışlar kimin için? 👏']
+              : ['Merhaba! Ben ' + charName() + ' 🐼', 'Selam! Buradayım 🎋', 'Pofi geldi!'];
+      say(pick(greet), 3200);
+      happy(1200);
+    }
+  }, 900);
   if (state.busy) st.status = 'working';
-  window.__pofuduk = { st, doAction, celebrate, say, sounds, frames: () => frames, draws: () => draws, source: loaded.source, debug: { THREE, camera, N, VP, L, SIGN, SIGN_ARM, shape: () => lastShape, game: () => game && { kind: game.kind, phase: game.phase, score: game.score }, pace: () => ({ active: isActive(), resting: isResting(now()), earV: earSpring.v, look: { ...lookCur }, want: { ...st.look }, W: Object.fromEntries(Object.entries(W).filter(([, v]) => v > 0.001)) }) } };
+  window.__pofuduk = { char: CHAR, st, doAction, celebrate, say, sounds, frames: () => frames, draws: () => draws, source: loaded.source, debug: { THREE, camera, N, VP, L, SIGN, SIGN_ARM, shape: () => lastShape, game: () => game && { kind: game.kind, phase: game.phase, score: game.score }, pace: () => ({ active: isActive(), resting: isResting(now()), earV: earSpring.v, look: { ...lookCur }, want: { ...st.look }, W: Object.fromEntries(Object.entries(W).filter(([, v]) => v > 0.001)) }) } };
 }
 
 document.addEventListener('visibilitychange', () => { if (!document.hidden) { last = now(); schedule(); } else clearTimeout(loopTimer); });

@@ -2,9 +2,10 @@
 const NOTE = (n) => 440 * Math.pow(2, (n - 69) / 12);
 
 export class Sounds {
-  constructor() { this.ctx = null; this.s = null; this.customBuf = null; this.customKey = ''; this.idleTimer = null; this.quietAt = 0; }
+  constructor() { this.ctx = null; this.s = null; this.character = 'panda'; this.customBuf = null; this.customKey = ''; this.idleTimer = null; this.quietAt = 0; }
 
   setSettings(settings) { this.s = settings; }
+  setCharacter(character) { this.character = ['gorilla', 'eagle', 'cow', 'seal'].includes(character) ? character : 'panda'; }
 
   ensure() {
     if (!this.ctx) {
@@ -91,19 +92,65 @@ export class Sounds {
 
   /** name -> one of the synthesized sounds. event gates it against the per-event toggles. */
   play(name, { force = false } = {}) {
-    const EVENT = { boop: 'click', giggle: 'click', squeak: 'pet', purr: 'pet', dizzy: 'dizzy', yawn: 'sleep', snore: 'sleep', taskDone: 'taskDone', error: 'error', approval: 'approval', reminder: 'taskDone' };
+    const EVENT = { boop: 'click', giggle: 'click', beat: 'click', roar: 'click', flex: 'click', pound: 'click', screech: 'click', flap: 'click', moo: 'click', clap: 'click', bark: 'click', crack: 'click', squeak: 'pet', purr: 'pet', dizzy: 'dizzy', yawn: 'sleep', snore: 'sleep', taskDone: 'taskDone', error: 'error', approval: 'approval', reminder: 'taskDone' };
     if (!this.allowed(EVENT[name], force)) return;
     this.ensure();
+    const g = this.character === 'gorilla', e = this.character === 'eagle', c = this.character === 'cow', se = this.character === 'seal';
     switch (name) {
-      case 'boop': this.tone({ f: 520, to: 780, dur: 0.11, vol: 0.28 }); break;
-      case 'pop': this.tone({ f: 320, to: 900, dur: 0.07, vol: 0.25 }); break;
-      case 'giggle': [0, 0.09, 0.18].forEach((at, i) => this.tone({ f: 720 + i * 170, to: 900 + i * 200, dur: 0.07, vol: 0.2, at, type: 'triangle' })); break;
-      case 'squeak': this.tone({ f: 900, to: 1350, dur: 0.1, vol: 0.18 }); this.tone({ f: 1300, to: 1000, dur: 0.12, vol: 0.14, at: 0.1 }); break;
-      case 'purr': this.tone({ f: 46, dur: 0.9, vol: 0.18, type: 'sawtooth', vibrato: 6, vibRate: 22, filter: 380, attack: 0.15 }); break;
-      case 'yawn': this.tone({ f: 620, to: 230, dur: 0.75, vol: 0.18, type: 'triangle', vibrato: 14, vibRate: 6, attack: 0.08 }); break;
-      case 'snore': this.noise({ dur: 1.1, vol: 0.06, from: 180, to: 420, q: 2, type: 'lowpass' }); break;
-      case 'dizzy': this.tone({ f: 980, to: 260, dur: 1.0, vol: 0.18, vibrato: 60, vibRate: 11, type: 'triangle' }); break;
-      case 'land': this.tone({ f: 140, to: 55, dur: 0.14, vol: 0.35 }); break;
+      case 'boop': this.tone({ f: g ? 290 : e ? 780 : c ? 250 : se ? 660 : 520, to: g ? 430 : e ? 1150 : c ? 340 : se ? 960 : 780, dur: 0.11, vol: 0.28 }); break;
+      case 'pop': this.tone({ f: g ? 240 : e ? 500 : c ? 210 : se ? 440 : 320, to: g ? 620 : e ? 1200 : c ? 500 : se ? 1050 : 900, dur: 0.07, vol: 0.25 }); break;
+      case 'giggle':
+        if (g) [0, 0.11, 0.22].forEach((at, i) => this.tone({ f: 220 + i * 55, to: 300 + i * 70, dur: 0.09, vol: 0.22, at, type: 'triangle' }));
+        else if (e) [0, 0.08, 0.16].forEach((at, i) => this.tone({ f: 1180 + i * 160, to: 1520 + i * 120, dur: 0.07, vol: 0.18, at, type: 'sawtooth', filter: 2200 }));
+        else if (c) [0, 0.12, 0.24].forEach((at, i) => this.tone({ f: 190 + i * 40, to: 250 + i * 45, dur: 0.1, vol: 0.2, at, type: 'triangle' }));
+        else if (se) [0, 0.09, 0.18, 0.27].forEach((at, i) => this.tone({ f: 680 + (i % 2) * 210, to: 880 + (i % 2) * 180, dur: 0.07, vol: 0.19, at, type: 'triangle' }));
+        else [0, 0.09, 0.18].forEach((at, i) => this.tone({ f: 720 + i * 170, to: 900 + i * 200, dur: 0.07, vol: 0.2, at, type: 'triangle' }));
+        break;
+      case 'moo':
+        this.tone({ f: 132, to: 108, dur: 0.95, vol: 0.26, type: 'sawtooth', vibrato: 6, vibRate: 14, filter: 420, attack: 0.09 });
+        this.tone({ f: 264, to: 214, dur: 0.85, vol: 0.12, at: 0.04, type: 'triangle', filter: 520 });
+        break;
+      case 'clap':
+        [0, 0.14, 0.28, 0.42].forEach(at => this.noise({ dur: 0.06, vol: 0.24, at, from: 700, to: 2200, q: 0.9, type: 'bandpass' }));
+        break;
+      case 'bark':
+        [0, 0.18].forEach((at, i) => this.tone({ f: 420 + i * 60, to: 620 + i * 70, dur: 0.09, vol: 0.22, at, type: 'sawtooth', filter: 1200 }));
+        break;
+      case 'crack':
+        this.tone({ f: 115, to: 34, dur: 0.22, vol: 0.44, attack: 0.002 });
+        this.noise({ dur: 0.28, vol: 0.32, from: 1600, to: 5200, q: 0.8, type: 'highpass' });
+        [0.05, 0.11, 0.17].forEach((at, i) => this.tone({ f: 2400 - i * 420, to: 900, dur: 0.05, vol: 0.16, at, type: 'square', filter: 3200 }));
+        break;
+      case 'screech':
+        this.tone({ f: 1850, to: 1180, dur: 0.58, vol: 0.2, type: 'sawtooth', vibrato: 45, vibRate: 26, filter: 2600, attack: 0.03 });
+        this.tone({ f: 2250, to: 1450, dur: 0.45, vol: 0.14, at: 0.04, type: 'triangle', vibrato: 35, vibRate: 22 });
+        break;
+      case 'flap':
+        this.noise({ dur: 0.16, vol: 0.18, from: 260, to: 720, q: 0.7, type: 'bandpass' });
+        break;
+      case 'beat': this.tone({ f: 96, to: 44, dur: 0.12, vol: 0.34, type: 'sine', attack: 0.004 }); break;
+      case 'roar':
+        this.tone({ f: 145, to: 68, dur: 0.85, vol: 0.24, type: 'sawtooth', vibrato: 10, vibRate: 24, filter: 460, attack: 0.06 });
+        this.tone({ f: 210, to: 95, dur: 0.72, vol: 0.18, type: 'triangle', vibrato: 12, vibRate: 18, attack: 0.05 });
+        this.noise({ dur: 0.75, vol: 0.14, from: 280, to: 950, q: 1.2, type: 'bandpass' });
+        break;
+      case 'pound':
+        this.tone({ f: 128, to: 32, dur: 0.26, vol: 0.42, type: 'sine', attack: 0.003 });
+        this.noise({ dur: 0.22, vol: 0.16, from: 180, to: 620, q: 0.9, type: 'lowpass' });
+        break;
+      case 'flex':
+        [260, 330, 415].forEach((f, i) => this.tone({ f, to: f * 1.08, dur: 0.14, vol: 0.18, at: i * 0.08, type: 'triangle' }));
+        break;
+      case 'squeak':
+        if (g) { this.tone({ f: 320, to: 480, dur: 0.11, vol: 0.2, type: 'triangle' }); this.tone({ f: 450, to: 340, dur: 0.12, vol: 0.16, at: 0.1, type: 'triangle' }); }
+        else if (e) { this.tone({ f: 1350, to: 1750, dur: 0.1, vol: 0.16, type: 'triangle' }); this.tone({ f: 1650, to: 1200, dur: 0.11, vol: 0.13, at: 0.09, type: 'triangle' }); }
+        else { this.tone({ f: 900, to: 1350, dur: 0.1, vol: 0.18 }); this.tone({ f: 1300, to: 1000, dur: 0.12, vol: 0.14, at: 0.1 }); }
+        break;
+      case 'purr': this.tone({ f: g ? 38 : e ? 62 : 46, dur: 0.9, vol: 0.18, type: 'sawtooth', vibrato: 6, vibRate: g ? 18 : 22, filter: g ? 260 : 380, attack: 0.15 }); break;
+      case 'yawn': this.tone({ f: g ? 350 : e ? 760 : 620, to: g ? 140 : e ? 340 : 230, dur: 0.75, vol: 0.18, type: 'triangle', vibrato: 12, vibRate: 6, attack: 0.08 }); break;
+      case 'snore': this.noise({ dur: 1.1, vol: 0.06, from: g ? 120 : 180, to: g ? 300 : 420, q: 2, type: 'lowpass' }); break;
+      case 'dizzy': this.tone({ f: g ? 620 : e ? 1220 : 980, to: g ? 180 : e ? 420 : 260, dur: 1.0, vol: 0.18, vibrato: 50, vibRate: 11, type: 'triangle' }); break;
+      case 'land': this.tone({ f: g ? 105 : e ? 180 : 140, to: g ? 42 : e ? 70 : 55, dur: 0.15, vol: g ? 0.38 : 0.35 }); break;
       case 'whoosh': this.noise({ dur: 0.35, vol: 0.12, from: 600, to: 3000, q: 0.8 }); break;
       case 'munch': [0, 0.16, 0.32].forEach(at => this.noise({ dur: 0.08, vol: 0.12, at, from: 1200, to: 2500, q: 2 })); break;
       case 'approval': this.tone({ f: 520, to: 560, dur: 0.12, vol: 0.2, type: 'triangle' }); this.tone({ f: 620, to: 820, dur: 0.18, vol: 0.2, at: 0.13, type: 'triangle' }); break;
@@ -126,7 +173,7 @@ export class Sounds {
     if (!this.s?.sounds?.babble && !force) return 0;
     if (!this.allowed(null, force)) return 0;
     this.ensure();
-    const pitch = this.s?.sounds?.babblePitch ?? 1;
+    const pitch = (this.s?.sounds?.babblePitch ?? 1) * (this.character === 'gorilla' ? 0.66 : this.character === 'eagle' ? 1.28 : this.character === 'cow' ? 0.74 : this.character === 'seal' ? 1.14 : 1);
     const chars = [...String(text).toLowerCase()].filter(ch => /[\p{L}\p{N}\s.,!?]/u.test(ch)).slice(0, 90);
     let at = 0;
     for (let i = 0; i < chars.length; i += 2) {

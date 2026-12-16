@@ -16,6 +16,14 @@ Pofuduk Linux, Windows ve macOS için paketlenir. Kurulum dosyalarını `.github
 | **Fedora / openSUSE** | `Pofuduk-<sürüm>-linux-x86_64.rpm` | `sudo dnf install ./Pofuduk-*.rpm` |
 | **Diğer Linux** (Arch, CachyOS…) | `Pofuduk-<sürüm>-linux-x86_64.AppImage` | `chmod +x Pofuduk-*.AppImage`, sonra çalıştır. Kurulum gerekmez. |
 
+**Windows'ta tek satırla kurulum.** PowerShell'i açıp şunu yapıştır:
+
+```powershell
+irm https://raw.githubusercontent.com/ipeq32/pofuduk/main/kur.ps1 | iex
+```
+
+Betik ([`kur.ps1`](kur.ps1)) son sürümün bilgisayarına uyan kurulum dosyasını (x64 ya da ARM) GitHub'dan indirir, boyutunu ve SHA-512 özetini sürümün `latest.yml` dosyasıyla denetler, sihirbaz açmadan ve yönetici izni istemeden kullanıcı hesabına kurar, Pofuduk'u başlatır. Yeniden çalıştırılırsa son sürümü kurulu olanın üstüne kurar. PowerShell'in indirdiği dosyada tarayıcınınkindeki "internetten indirildi" işareti olmadığı için aşağıdaki Windows uyarısının bu yolda çıkmaması beklenir. GitHub Actions'ta Windows Server 2025'te Windows PowerShell 5.1 ve PowerShell 7 ile, Windows 11 ARM'de de denendi: hiçbir uyarı çıkmadan kurdu (ARM'de ARM sürümünü seçti) ve başlattı, uygulama açıkken yeniden kurdu, kaldırma kaydı sildi. Gerçek bir Windows 10/11 bilgisayarda ve Akıllı Uygulama Denetimi (Smart App Control) açıkken henüz denenmedi. winget paketi Microsoft'un incelemesinde; kabul edilince komutu buraya eklenecek.
+
 **İlk açılışta güvenlik uyarısı.** Windows ve Linux paketleri bir geliştirici sertifikasıyla imzalı değil, bu yüzden sistem bir kez uyarabilir. macOS paketleri 0.1.7'den beri imzalı:
 
 - **Windows:** "Windows bilgisayarınızı korudu" çıkarsa **Ek bilgi → Yine de çalıştır**.

@@ -17,7 +17,7 @@ function existingFolders(list) {
 }
 
 const DEFAULTS = {
-  version: 1,
+  version: 4,
   general: {
     name: 'Pofuduk',
     nickname: 'Pofi',
@@ -55,6 +55,7 @@ const DEFAULTS = {
     windowVisits: true,       // now and then jumps onto one by itself
     visitors: true,           // a bird flies by, a butterfly lands on its nose, snow in winter
     games: true,              // the games under "Oyna" (ball, bird hunt, peekaboo)
+    eagleKidnap: true,        // the Black Eagle occasionally swoops in to carry Panda or Gorilla
   },
   model: {
     active: 'ollama',
@@ -136,6 +137,59 @@ const DEFAULTS = {
     ttsModel: 'tts-1',
     ttsVoice: 'nova',
   },
+  // per-character state & appearance (both Panda and Gorilla can be toggled independently)
+  characters: {
+    panda: {
+      enabled: true,
+      name: 'Pofuduk',
+      nickname: 'Pofi',
+      scale: 1.0,
+      accessories: { head: 'none', face: 'none', neck: 'scarf' },
+      brandText: true,
+      blush: true,
+      pet: { x: null, y: null },
+    },
+    gorilla: {
+      enabled: true,
+      name: 'Goril',
+      nickname: 'Gori',
+      scale: 1.0,
+      accessories: { head: 'lord_crown', face: 'none', neck: 'none' },
+      brandText: true,
+      blush: true,
+      pet: { x: null, y: null },
+    },
+    eagle: {
+      enabled: true,
+      name: 'Kara Kartal',
+      nickname: 'Kartal',
+      scale: 1.0,
+      accessories: { head: 'none', face: 'none', neck: 'scarf_lord' },
+      brandText: true,
+      blush: false,
+      pet: { x: null, y: null },
+    },
+    cow: {
+      enabled: true,
+      name: 'İnek',
+      nickname: 'Ege',
+      scale: 1.0,
+      accessories: { head: 'none', face: 'none', neck: 'scarf_ege' },
+      brandText: true,
+      blush: true,
+      pet: { x: null, y: null },
+    },
+    seal: {
+      enabled: true,
+      name: 'Fok Balığı',
+      nickname: 'Foki',
+      scale: 1.0,
+      accessories: { head: 'none', face: 'none', neck: 'scarf_zephyr' },
+      brandText: true,
+      blush: true,
+      pet: { x: null, y: null },
+    },
+  },
   pet: { x: null, y: null, chatPinned: false },
 };
 
@@ -175,6 +229,38 @@ class Settings extends EventEmitter {
         // (it can be taken off in the settings)
         if (!raw.appearance?.accessories) a.accessories = { head: old === 'bow' || old === 'leaf' ? old : 'none', face: 'none', neck: 'scarf' };
         delete a.accessory;
+      }
+      // migrate single-panda settings into characters.panda on first upgrade
+      if (!raw?.characters?.panda) {
+        const p = this.data.characters.panda;
+        if (raw?.general?.name) p.name = raw.general.name;
+        if (raw?.general?.nickname) p.nickname = raw.general.nickname;
+        if (Number.isFinite(raw?.general?.scale)) p.scale = raw.general.scale;
+        if (raw?.appearance?.accessories) p.accessories = { ...p.accessories, ...raw.appearance.accessories };
+        if (raw?.appearance?.brandText !== undefined) p.brandText = raw.appearance.brandText;
+        if (raw?.appearance?.blush !== undefined) p.blush = raw.appearance.blush;
+        if (raw?.pet) p.pet = { x: raw.pet.x ?? null, y: raw.pet.y ?? null };
+      }
+      if ((raw?.version ?? 1) < 2) {
+        this.data.version = 2;
+        if (this.data.characters?.gorilla?.accessories?.head === 'none') {
+          this.data.characters.gorilla.accessories.head = 'lord_crown';
+        }
+      }
+      if ((raw?.version ?? 1) < 3) {
+        this.data.version = 3;
+        if (this.data.characters?.eagle && !raw?.characters?.eagle) {
+          this.data.characters.eagle.accessories.neck = 'scarf_lord';
+        }
+      }
+      if ((raw?.version ?? 1) < 4) {
+        this.data.version = 4;
+        if (this.data.characters?.cow && !raw?.characters?.cow) {
+          this.data.characters.cow.accessories.neck = 'scarf_ege';
+        }
+        if (this.data.characters?.seal && !raw?.characters?.seal) {
+          this.data.characters.seal.accessories.neck = 'scarf_zephyr';
+        }
       }
       // keep providers that exist in defaults even if the saved list predates them, each in its
       // place in the default order (after the default that comes before it)
