@@ -92,7 +92,7 @@ export class Sounds {
 
   /** name -> one of the synthesized sounds. event gates it against the per-event toggles. */
   play(name, { force = false } = {}) {
-    const EVENT = { boop: 'click', giggle: 'click', beat: 'click', roar: 'click', flex: 'click', pound: 'click', screech: 'click', flap: 'click', moo: 'click', clap: 'click', bark: 'click', crack: 'click', squeak: 'pet', purr: 'pet', dizzy: 'dizzy', yawn: 'sleep', snore: 'sleep', taskDone: 'taskDone', error: 'error', approval: 'approval', reminder: 'taskDone' };
+    const EVENT = { boop: 'click', giggle: 'click', beat: 'click', roar: 'click', flex: 'click', pound: 'click', screech: 'click', flap: 'click', moo: 'click', clap: 'click', bark: 'click', crack: 'click', fightHit: 'click', shield: 'click', milk: 'click', ko: 'click', squeak: 'pet', purr: 'pet', dizzy: 'dizzy', yawn: 'sleep', snore: 'sleep', taskDone: 'taskDone', error: 'error', approval: 'approval', reminder: 'taskDone' };
     if (!this.allowed(EVENT[name], force)) return;
     this.ensure();
     const g = this.character === 'gorilla', e = this.character === 'eagle', c = this.character === 'cow', se = this.character === 'seal';
@@ -120,6 +120,25 @@ export class Sounds {
         this.tone({ f: 115, to: 34, dur: 0.22, vol: 0.44, attack: 0.002 });
         this.noise({ dur: 0.28, vol: 0.32, from: 1600, to: 5200, q: 0.8, type: 'highpass' });
         [0.05, 0.11, 0.17].forEach((at, i) => this.tone({ f: 2400 - i * 420, to: 900, dur: 0.05, vol: 0.16, at, type: 'square', filter: 3200 }));
+        break;
+      case 'fightHit':
+        this.tone({ f: 175, to: 48, dur: 0.14, vol: 0.38, attack: 0.003 });
+        this.noise({ dur: 0.11, vol: 0.24, from: 420, to: 1800, q: 0.9, type: 'bandpass' });
+        break;
+      case 'shield':
+        this.tone({ f: 560, to: 920, dur: 0.13, vol: 0.24, type: 'triangle', attack: 0.002 });
+        this.tone({ f: 1120, to: 680, dur: 0.16, vol: 0.14, at: 0.03, type: 'sine' });
+        break;
+      case 'milk':
+        [0, 0.16, 0.32].forEach((at, i) => {
+          this.tone({ f: 280 + i * 70, to: 460 + i * 90, dur: 0.12, vol: 0.2, at, type: 'sine' });
+          this.noise({ dur: 0.14, vol: 0.14, at, from: 600, to: 1900, q: 1.1, type: 'bandpass' });
+        });
+        break;
+      case 'ko':
+        this.tone({ f: 150, to: 32, dur: 0.32, vol: 0.46, attack: 0.003 });
+        this.noise({ dur: 0.24, vol: 0.28, from: 320, to: 2200, q: 0.8 });
+        [523, 659, 784, 1046].forEach((f, i) => this.tone({ f, dur: 0.14, vol: 0.2, at: 0.14 + i * 0.08, type: 'triangle' }));
         break;
       case 'screech':
         this.tone({ f: 1850, to: 1180, dur: 0.58, vol: 0.2, type: 'sawtooth', vibrato: 45, vibRate: 26, filter: 2600, attack: 0.03 });

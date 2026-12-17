@@ -227,6 +227,7 @@ class PetWindow {
   dragStart(offX, offY) {
     this.stopWalk(); this.stopFall(); this.stopLeap(); this.stopFlight(); this.leaveSeat();
     if (this.windows.kidnap?.victim === this || this.windows.kidnap?.eagle === this) this.windows.cancelKidnap();
+    if (this.windows.fight?.a === this || this.windows.fight?.b === this) this.windows.cancelFight();
     const L = this.layout(); this.drag = { offX: offX - L.px, offY: offY - L.pt };
     this.seatsAhead = this.seatsEnabled() ? this.seats(0) : null;
   }
@@ -242,7 +243,7 @@ class PetWindow {
     const L = this.layout(); const [x, y] = this.bodyPos();
     const hit = seatAt(seats, x + L.bw / 2, y + L.bh - L.gp, { dy: Math.round(28 * L.k) });
     if (hit) this.sitOn(hit.seat, clamp(x + L.bw / 2, hit.range[0], hit.range[1]), true);
-    else this.savePetPos();
+    else { this.windows.avoidOverlap(this); this.savePetPos(); }
   }
 
   stopFall() { if (this.fall) { clearInterval(this.fall); this.fall = null; } this.fallToken = null; }
@@ -275,7 +276,7 @@ class PetWindow {
       if (y >= ground) {
         y = ground;
         if (!bounced && vy > 12) { vy = -vy * 0.28; bounced = true; this.win?.webContents.send('pet:event', { type: 'land', hard: true }); }
-        else { this.stopFall(); this.setPetPos(x, y); this.savePetPos(); this.win?.webContents.send('pet:event', { type: 'land', hard: false }); return; }
+        else { this.stopFall(); this.setPetPos(x, y); this.windows.avoidOverlap(this); this.savePetPos(); this.win?.webContents.send('pet:event', { type: 'land', hard: false }); return; }
       }
       this.setPetPos(x, y);
     }, 16);
@@ -464,7 +465,12 @@ class PetWindow {
       if (!this.win || this.win.isDestroyed()) { this.stopWalk(); return; }
       i++;
       const t = i / steps;
-      this.setPetPos(sx + (tx - sx) * t, this.seat ? this.groundY() : sy + (ty - sy) * t);
+      const nx = sx + (tx - sx) * t, ny = this.seat ? this.groundY() : sy + (ty - sy) * t;
+      this.setPetPos(nx, ny);
+      if (!this.windows.fight && !this.windows.kidnap && this.windows.hitsOtherPet(this, nx, ny)) {
+        this.stopWalk(true);
+        return;
+      }
       if (i >= steps) { this.stopWalk(true); if (offEdge && this.seat) this.hopDown(dir); }
     }, 33);
   }
@@ -520,6 +526,7 @@ class PetWindow {
         }, () => {
           if (this.flight !== fl) return;
           this.flight = null;
+          this.windows.avoidOverlap(this);
           this.savePetPos();
           send({ type: 'flight', phase: null });
         });
@@ -541,6 +548,7 @@ class Windows {
     this.settings = settings;
     this.pets = new Map();
     this.kidnap = null;
+    this.fight = null;
     this.chat = null; this.settingsWin = null; this.banner = null;
     this.menu = new PopupMenu({ url: URL('menu/index.html'), webPrefs: () => secureWebPrefs(), lockDown });
     this.desk = new Desk({ log: (...a) => { if (process.env.POFUDUK_TRACE) console.log(...a); } });
@@ -708,6 +716,148 @@ class Windows {
       kn.victim.win.webContents.send('pet:event', { type: 'carried', on: false });
       kn.victim.dropToGround(0);
     }
+  }
+
+  // ---- playful two-pet screen brawl (Fight!) -------------------------------------
+  fightPets(fighterAId, fighterBId) {
+    if (this.fight || this.kidnap) return false;
+    const ready = CHARACTER_IDS
+      .map(id => this.pets.get(id))
+      .filter(p => p?.win && !p.win.isDestroyed() && p.win.isVisible() && !p.drag && !p.leap && !p.fall && !p.flight);
+    if (ready.length < 2) return false;
+    const a = (fighterAId && ready.find(p => p.id === fighterAId)) || ready[Math.floor(Math.random() * ready.length)];
+    const pool = ready.filter(p => p !== a);
+    if (!pool.length) return false;
+    const b = (fighterBId && pool.find(p => p.id === fighterBId)) || pool[Math.floor(Math.random() * pool.length)];
+
+    a.stopWalk(); a.stopFall(); a.stopLeap(); a.stopFlight(); a.leaveSeat();
+    b.stopWalk(); b.stopFall(); b.stopLeap(); b.stopFlight(); b.leaveSeat();
+
+    const La = a.layout(), Lb = b.layout();
+    const wa = a.displayOfPet().workArea;
+    const [ax0, ay0] = a.bodyPos();
+    const [bx0, by0] = b.bodyPos();
+    const sep = Math.round(Math.max(La.bw, Lb.bw) * 0.42);
+    const minMid = wa.x + sep + 20;
+    const maxMid = wa.x + wa.width - Math.max(La.bw, Lb.bw) - sep - 20;
+    const midX = clamp(Math.round((ax0 + bx0) / 2), minMid, Math.max(minMid, maxMid));
+    const leftSide = ax0 <= bx0;
+    const dirA = leftSide ? 1 : -1;
+    const dirB = -dirA;
+    const posAx = midX - dirA * sep, posBx = midX - dirB * sep;
+    const yA = a.groundY(), yB = b.groundY();
+    const sendA = (m) => a.win && !a.win.isDestroyed() && a.win.webContents.send('pet:event', m);
+    const sendB = (m) => b.win && !b.win.isDestroyed() && b.win.webContents.send('pet:event', m);
+
+    const ft = this.fight = { a, b, timer: null };
+    const tween = (dur, step, done) => {
+      const t0 = Date.now();
+      clearInterval(ft.timer);
+      ft.timer = setInterval(() => {
+        if (this.fight !== ft || !a.win || a.win.isDestroyed() || !b.win || b.win.isDestroyed()) {
+          clearInterval(ft.timer);
+          if (this.fight === ft) this.cancelFight();
+          return;
+        }
+        const k = Math.min(1, (Date.now() - t0) / dur);
+        step(k);
+        if (k >= 1) { clearInterval(ft.timer); done?.(); }
+      }, 16);
+    };
+
+    // 1. Dash together into battle stance
+    sendA({ type: 'fight', phase: 'approach', dir: dirA, opponent: b.id });
+    sendB({ type: 'fight', phase: 'approach', dir: dirB, opponent: a.id });
+    tween(620, (t) => {
+      const e = t * t * (3 - 2 * t);
+      const jump = Math.sin(Math.PI * t) * 28;
+      a.setPetPos(ax0 + (posAx - ax0) * e, ay0 + (yA - ay0) * e - jump);
+      b.setPetPos(bx0 + (posBx - bx0) * e, by0 + (yB - by0) * e - jump);
+    }, () => {
+      // 2. Rapid cartoon brawl clash in the arena (alternating signature Attack vs Defense moves!)
+      let lastTurn = -1;
+      const sendTurn = (turnIdx) => {
+        if (turnIdx === lastTurn) return;
+        lastTurn = turnIdx;
+        const aAtk = turnIdx % 2 === 0;
+        sendA({ type: 'fight', phase: 'brawl', dir: dirA, move: aAtk ? 'atk' : 'def', opponent: b.id });
+        sendB({ type: 'fight', phase: 'brawl', dir: dirB, move: aAtk ? 'def' : 'atk', opponent: a.id });
+      };
+      sendTurn(0);
+      tween(2700, (t) => {
+        const turnIdx = Math.floor(t * 5);
+        sendTurn(turnIdx);
+        const clash = Math.pow(Math.sin(t * Math.PI * 6), 2);
+        const shift = clash * Math.round(sep * 0.62);
+        const bounceA = Math.abs(Math.sin(t * Math.PI * 8)) * 18;
+        const bounceB = Math.abs(Math.cos(t * Math.PI * 8)) * 18;
+        a.setPetPos(posAx + dirA * shift, yA - bounceA);
+        b.setPetPos(posBx + dirB * shift, yB - bounceB);
+      }, () => {
+        // 3. Knockout blow! One winner celebrates, loser bounces back dizzy!
+        const aWins = Math.random() < 0.5;
+        const winner = aWins ? a : b, loser = aWins ? b : a;
+        const wDir = aWins ? dirA : dirB, lDir = aWins ? dirB : dirA;
+        const sendW = aWins ? sendA : sendB, sendL = aWins ? sendB : sendA;
+        const [lx0, ly0] = loser.bodyPos();
+        const lGround = loser.groundY();
+        const koDest = clamp(lx0 - lDir * Math.round(Math.max(La.bw, Lb.bw) * 0.55), wa.x + 12, wa.x + wa.width - Math.max(La.bw, Lb.bw) - 12);
+        sendW({ type: 'fight', phase: 'win', dir: wDir });
+        sendL({ type: 'fight', phase: 'ko', dir: lDir });
+        tween(1250, (t) => {
+          const e = 1 - Math.pow(1 - Math.min(1, t * 1.45), 2);
+          const arc = t < 0.72 ? Math.sin(Math.PI * (t / 0.72)) * 68 : 0;
+          loser.setPetPos(lx0 + (koDest - lx0) * e, ly0 + (lGround - ly0) * e - arc);
+        }, () => {
+          this.fight = null;
+          sendA({ type: 'fight', phase: null });
+          sendB({ type: 'fight', phase: null });
+          a.savePetPos();
+          b.savePetPos();
+        });
+      });
+    });
+    return true;
+  }
+
+  cancelFight() {
+    const ft = this.fight; if (!ft) return;
+    clearInterval(ft.timer);
+    this.fight = null;
+    if (ft.a?.win && !ft.a.win.isDestroyed()) ft.a.win.webContents.send('pet:event', { type: 'fight', phase: null });
+    if (ft.b?.win && !ft.b.win.isDestroyed()) ft.b.win.webContents.send('pet:event', { type: 'fight', phase: null });
+  }
+
+  // ---- prevent overlapping / pets hiding behind each other ----------------------
+  hitsOtherPet(ctrl, nx, ny) {
+    if (!ctrl?.win || ctrl.win.isDestroyed()) return false;
+    const L = ctrl.layout();
+    for (const o of this.pets.values()) {
+      if (o === ctrl || !o?.win || o.win.isDestroyed() || !o.win.isVisible()) continue;
+      const Lo = o.layout();
+      const [ox, oy] = o.bodyPos();
+      const minGap = Math.round((L.bw + Lo.bw) * 0.42);
+      if (Math.abs(ny - oy) < Math.round(L.bh * 0.48) && Math.abs(nx - ox) < minGap) return true;
+    }
+    return false;
+  }
+
+  avoidOverlap(ctrl) {
+    if (!ctrl?.win || ctrl.win.isDestroyed() || this.fight || this.kidnap || ctrl.flight || ctrl.drag) return;
+    const L = ctrl.layout();
+    const wa = ctrl.displayOfPet().workArea;
+    const [x0, y0] = ctrl.bodyPos();
+    let bestX = x0, ok = !this.hitsOtherPet(ctrl, x0, y0);
+    if (ok) return;
+    const minX = wa.x + 10, maxX = Math.max(minX, wa.x + wa.width - L.bw - 10);
+    for (let step = 40; step <= wa.width; step += 40) {
+      for (const cand of [x0 + step, x0 - step]) {
+        const cx = clamp(cand, minX, maxX);
+        if (!this.hitsOtherPet(ctrl, cx, y0)) { bestX = cx; ok = true; break; }
+      }
+      if (ok) break;
+    }
+    if (bestX !== x0) ctrl.setPetPos(bestX, y0);
   }
 
   setPetOnTop(on) { for (const p of this.pets.values()) p.setPetOnTop(on); }

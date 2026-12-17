@@ -183,6 +183,7 @@ def build_cow_scene():
             horn_pts.append((hx, hy, hz))
             horn_rad.append((r, r * 0.95))
         add_mesh("Head", f"Horn_{side}", "Horn", *make_sweep(horn_pts, horn_rad, sides=14))
+        add_mesh("Head", f"Horn_Ring_{side}", "Coat_Cream", *make_uv_sphere(12, 8, lambda u, s=s: (s * 0.128 + u[0] * 0.040, 0.822 + u[1] * 0.016, 0.016 + u[2] * 0.040)))
 
     # Floppy Cow Ears (Ear_L / Ear_R)
     for s, side in ((1.0, "L"), (-1.0, "R")):
@@ -285,8 +286,10 @@ def build_cow_scene():
         add_mesh(f"Arm_{side}", f"Arm_{side}_Limb", "Coat_White", *make_sweep(a_pts, a_rad, sides=16))
         if side == "L":
             add_mesh(f"Arm_{side}", "Arm_L_Spot", "Coat_Black", *make_patch_blob((sh[0] + s * 0.036, sh[1] - 0.095, sh[2] + 0.032), (0.040, 0.048, 0.038), (0.0, 0.3, 0.0)))
-        # Black cloven hoof cuff
+        # Black cloven hoof cuff + sculpted dual front hoof toes
         add_mesh(f"Arm_{side}", f"Hoof_Arm_{side}", "Hoof", *make_cylinder(0.046, 0.049, 0.052, 16, center=(a_pts[-1][0], a_pts[-1][1] - 0.024, a_pts[-1][2])))
+        for ts in (-1.0, 1.0):
+            add_mesh(f"Arm_{side}", f"Hoof_Toe_{side}_{int(ts)}", "Hoof", *make_uv_sphere(10, 8, lambda u, ts=ts, ax=a_pts[-1][0], ay=a_pts[-1][1] - 0.036, az=a_pts[-1][2] + 0.026: (ax + ts * 0.018 + u[0] * 0.017, ay + u[1] * 0.016, az + u[2] * 0.022)))
         if side == "R":
             add_node("Hand_R_Socket", "Arm_R", (-0.02, -0.23, 0.075))
 

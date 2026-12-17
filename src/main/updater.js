@@ -19,8 +19,9 @@ const crypto = require('crypto');
 const { spawn } = require('child_process');
 const { Readable } = require('stream');
 
-const FEED = 'https://github.com/ipeq32/pofuduk/releases/latest/download';
-const PAGE = 'https://github.com/ipeq32/pofuduk/releases/latest';
+const FEED = 'https://github.com/bylordwz/pofuduk/releases/latest/download';
+const PAGE = 'https://github.com/bylordwz/pofuduk/releases/latest';
+const REPO_API = 'https://api.github.com/repos/bylordwz/pofuduk';
 const FIRST_CHECK_MS = 60_000, EVERY_MS = 6 * 3600_000;
 
 function onPath(cmd) {
@@ -60,7 +61,7 @@ class Updater {
     this.updater = null; this.info = null; this.timer = null; this.macFile = null;
   }
 
-  enabled() { return app.isPackaged && this.settings.get().updates?.check !== false; }
+  enabled() { return this.settings.get().updates?.check !== false; }
   set(patch) { this.state = { ...this.state, ...patch }; try { this.onChange?.(this.state); } catch {} }
 
   start() {
@@ -91,10 +92,37 @@ class Updater {
 
   /** manual: asked from Settings, so "up to date" and errors are shown; otherwise quiet. */
   async check(manual = false) {
-    if (!app.isPackaged) { if (manual) this.set({ status: 'error', error: 'Kaynak koddan çalışıyor: güncellemek için git pull yeterli.' }); return this.state; }
     if (['checking', 'downloading', 'installing'].includes(this.state.status)) return this.state;
     const before = this.state.status;
     this.set({ status: 'checking', error: '', detail: '' });
+    if (!app.isPackaged) {
+      try {
+        const root = path.resolve(__dirname, '..', '..');
+        await run('git', ['-C', root, 'fetch', 'origin', 'main']);
+        const ahead = await runOut('git', ['-C', root, 'rev-list', '--count', 'HEAD..origin/main']);
+        const count = parseInt(ahead.trim(), 10) || 0;
+        if (count > 0) {
+          this.info = { source: 'git', count, root };
+          this.set({ status: 'available', version: `+${count} commit (bylordwz/pofuduk)`, checkedAt: Date.now() });
+          this.say?.(`Forkunda ${count} yeni güncelleme var! Güncelle butonuna basınca otomatik kurarım.`);
+          return this.state;
+        }
+        // Also check GitHub releases API for any newer release asset
+        const rel = await net.fetch(`${REPO_API}/releases/latest`, { headers: { 'User-Agent': 'Pofuduk-Updater' } }).then(r => r.ok ? r.json() : null).catch(() => null);
+        const tag = String(rel?.tag_name || '').replace(/^v/, '');
+        if (tag && tag !== app.getVersion()) {
+          const setupAsset = (rel.assets || []).find(a => /setup.*\.exe$/i.test(a.name) || /\.exe$/i.test(a.name));
+          this.info = { source: 'release', version: tag, asset: setupAsset };
+          this.set({ status: 'available', version: tag, checkedAt: Date.now() });
+          return this.state;
+        }
+        this.set({ status: 'none', checkedAt: Date.now() });
+      } catch (e) {
+        if (manual) this.fail(e);
+        else this.set({ status: before === 'available' ? 'available' : 'idle' });
+      }
+      return this.state;
+    }
     try {
       const r = await this.load().checkForUpdates();
       const info = r?.updateInfo, newer = !!r?.isUpdateAvailable;
@@ -114,10 +142,36 @@ class Updater {
     return this.state;
   }
 
-  /** Download, check and install the announced version, then start again. */
+  /** Download, check and install the announced version from the user's fork, replacing the old one cleanly. */
   async install() {
     if (this.state.status !== 'available' && this.state.status !== 'error') return this.state;
     if (!this.info) { await this.check(true); if (this.state.status !== 'available') return this.state; }
+    if (!app.isPackaged) {
+      try {
+        if (this.info?.source === 'release' && this.info.asset?.browser_download_url && process.platform === 'win32') {
+          this.set({ status: 'downloading', percent: 0 });
+          const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'pofuduk-rel-'));
+          const exe = path.join(dir, this.info.asset.name);
+          const res = await net.fetch(this.info.asset.browser_download_url);
+          if (!res.ok) throw new Error(`HTTP ${res.status}`);
+          const buf = Buffer.from(await res.arrayBuffer());
+          fs.writeFileSync(exe, buf);
+          this.set({ status: 'installing' });
+          spawn(exe, ['/S'], { detached: true, stdio: 'ignore' }).unref();
+          setImmediate(() => app.quit());
+          return this.state;
+        }
+        const root = this.info?.root || path.resolve(__dirname, '..', '..');
+        this.set({ status: 'downloading', percent: 50 });
+        await run('git', ['-C', root, 'fetch', 'origin', 'main']);
+        this.set({ status: 'installing' });
+        await run('git', ['-C', root, 'reset', '--hard', 'origin/main']);
+        await run('git', ['-C', root, 'clean', '-fd', '-e', 'node_modules']);
+        this.say?.('Yeni sürüm kuruldu, yeniden başlatıyorum! 🚀');
+        setTimeout(() => { app.relaunch(); app.exit(0); }, 800);
+      } catch (e) { this.fail(e); }
+      return this.state;
+    }
     if (this.kind === 'manual') { shell.openExternal(PAGE); return this.state; }
     this.set({ status: 'downloading', percent: 0, error: '', detail: '' });
     try {
@@ -125,8 +179,7 @@ class Updater {
       await this.updater.downloadUpdate();
       this.set({ status: 'installing' });
       if (this.kind === 'appimage') return this.installAppImage();
-      // silent, and start again afterwards; a failed .deb install (password refused) keeps this
-      // copy running and reports the error
+      // silent NSIS / .deb upgrade replaces previous version cleanly & restarts automatically
       setImmediate(() => this.updater.quitAndInstall(true, true));
     } catch (e) { this.fail(e); }
     return this.state;
@@ -214,6 +267,14 @@ function run(cmd, args) {
   return new Promise((resolve, reject) => {
     const p = spawn(cmd, args, { stdio: 'ignore' });
     p.on('error', reject); p.on('exit', (code) => code === 0 ? resolve() : reject(new Error(`${path.basename(cmd)} ${code} ile bitti.`)));
+  });
+}
+function runOut(cmd, args) {
+  return new Promise((resolve, reject) => {
+    let out = '';
+    const p = spawn(cmd, args, { stdio: ['ignore', 'pipe', 'ignore'] });
+    p.stdout.on('data', d => { out += d; });
+    p.on('error', reject); p.on('exit', (code) => code === 0 ? resolve(out) : reject(new Error(`${path.basename(cmd)} ${code}`)));
   });
 }
 

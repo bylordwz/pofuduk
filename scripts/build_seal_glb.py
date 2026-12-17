@@ -186,6 +186,7 @@ def build_seal_scene():
         return (x * 0.042 * top_w, 0.642 + y * 0.028, 0.254 + z * 0.028)
 
     add_mesh("Head", "Nose", "Nose", *make_uv_sphere(20, 14, nose_xf))
+    add_mesh("Head", "Nose_Shine", "Eye_Highlight", *make_uv_sphere(10, 8, lambda u: (0.014 + u[0] * 0.010, 0.652 + u[1] * 0.007, 0.274 + u[2] * 0.005)))
 
     # Cute white brow dots (Brow_L / Brow_R) + Blush cheeks
     for s, side in ((1.0, "L"), (-1.0, "R")):
@@ -251,12 +252,14 @@ def build_seal_scene():
             f_rad.append((rx, rz))
         add_mesh(f"Arm_{side}", f"Flipper_{side}_Paddle", "Seal_Silver", *make_sweep(f_pts, f_rad, sides=18))
 
-        # Subtle webbed flipper fingers + tiny claws at distal edge
+        # Subtle webbed flipper fingers + sculpted paddle ridges + tiny claws
         for dk in range(4):
             dt = dk / 3.0
             cx = sh[0] + s * lerp(0.052, 0.072, dt)
             cy = sh[1] - lerp(0.205, 0.232, math.sin(math.pi * (0.2 + 0.6 * dt)))
             cz = sh[2] + lerp(0.012, 0.082, dt)
+            r_pts = [(sh[0] + s * 0.030, sh[1] - 0.08, sh[2] + 0.01), (cx, cy + 0.02, cz * 0.92)]
+            add_mesh(f"Arm_{side}", f"Flipper_{side}_Ridge_{dk}", "Seal_Spot", *make_sweep(r_pts, [(0.008, 0.008), (0.005, 0.005)], sides=8))
             add_mesh(f"Arm_{side}", f"Flipper_{side}_Claw_{dk}", "Claw", *make_uv_sphere(10, 8, lambda u, cx=cx, cy=cy, cz=cz: (cx + u[0] * 0.008, cy + u[1] * 0.012, cz + u[2] * 0.008)))
 
         if side == "R":

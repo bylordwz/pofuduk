@@ -153,6 +153,8 @@ def build_eagle_scene():
         return (x * 0.135 * (1.0 - 0.25 * (1.0 - y)), 0.430 + y * 0.115, 0.135 + z * 0.072)
 
     add_mesh("Body", "Body_ChestAccent", "Feather_Charcoal", *make_uv_sphere(24, 18, breast_xf))
+    for k, (fx, fy, fz, sc) in enumerate(((0.0, 0.46, 0.18, 1.0), (-0.065, 0.44, 0.17, 0.85), (0.065, 0.44, 0.17, 0.85))):
+        add_mesh("Body", f"Chest_Feather_{k}", "Feather_Charcoal", *make_feather_blade(0.11 * sc, 0.044 * sc, 0.016, curve_z=-0.01, center=(fx, fy, fz), rot=(0.24, fx * 1.4, -fx * 0.8)))
 
     # White neck feather ruff (jagged overlapping white collar points meeting black chest!)
     def ruff_xf(u):
@@ -260,10 +262,10 @@ def build_eagle_scene():
     # Hooked Eagle Beak (Beak_Upper fixed to Head + Beak_Lower articulated for screech/eat/tiner/talk!)
     beak_pts = [
         (0.0, 0.706, 0.195),
-        (0.0, 0.704, 0.258),
-        (0.0, 0.692, 0.312),
-        (0.0, 0.668, 0.348),
-        (0.0, 0.635, 0.354),
+        (0.0, 0.705, 0.262),
+        (0.0, 0.692, 0.316),
+        (0.0, 0.664, 0.352),
+        (0.0, 0.624, 0.350),
     ]
     beak_rad = [
         (0.052, 0.044),

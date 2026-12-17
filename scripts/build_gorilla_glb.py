@@ -449,14 +449,17 @@ def build_gorilla_scene():
 
     add_mesh("Body", "Body_Chest", "Skin", *make_uv_sphere(28, 20, chest_xf))
 
-    # Explicit twin pectoral muscle reliefs so gorilla chest reads immediately!
+    # Explicit twin pectoral muscle reliefs + sculpted upper ab blocks so gorilla chest reads powerfully!
     for s, side in ((1.0, "L"), (-1.0, "R")):
         def pec_xf(u, s=s):
             x, y, z = u
-            p = rot_y((x * 0.098, y * 0.072, z * 0.042), s * 0.20)
-            return (s * 0.096 + p[0], 0.348 + p[1], 0.218 + p[2])
+            p = rot_y((x * 0.102, y * 0.075, z * 0.044), s * 0.20)
+            return (s * 0.098 + p[0], 0.350 + p[1], 0.220 + p[2])
 
         add_mesh("Body", f"Chest_Pec_{side}", "Skin", *make_uv_sphere(16, 12, pec_xf))
+        for ay, az, ai in ((0.245, 0.226, 1), (0.175, 0.220, 2)):
+            add_mesh("Body", f"Chest_Ab_{side}_{ai}", "Skin", *make_uv_sphere(12, 10, lambda u, s=s, ay=ay, az=az: (s * 0.052 + u[0] * 0.046, ay + u[1] * 0.032, az + u[2] * 0.024)))
+        add_mesh("Body", f"Body_Trap_{side}", "Fur_Dark", *make_uv_sphere(14, 10, lambda u, s=s: (s * 0.165 + u[0] * 0.088, 0.455 + u[1] * 0.058, -0.025 + u[2] * 0.082)))
 
     # ---------------- Head: authentic gorilla sagittal crest + wide cheekbones + deep face mask + protruding jaw
     HEAD_C = (0.0, 0.680, 0.010)

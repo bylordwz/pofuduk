@@ -32,6 +32,15 @@ const DEFAULTS = {
   // new versions from GitHub (src/main/updater.js): check: look for them; announced: the last
   // version the panda told about
   updates: { check: true, announced: '' },
+  lumni: {
+    enabled: true,
+    autoOpen: false,
+    roomUrl: 'https://app.lumni.live',
+    lordMatch: 'lord,bylordwz',
+    lordPet: 'eagle',
+    myMatch: '',
+    myPet: 'panda',
+  },
   appearance: {
     // one item per place: head (cap | crown | headphones | flower | bow | leaf), face (glasses |
     // sunglasses), neck (scarf | bowtie); 'none' leaves it empty. The cap and the scarf carry the
@@ -56,6 +65,7 @@ const DEFAULTS = {
     visitors: true,           // a bird flies by, a butterfly lands on its nose, snow in winter
     games: true,              // the games under "Oyna" (ball, bird hunt, peekaboo)
     eagleKidnap: true,        // the Black Eagle occasionally swoops in to carry Panda or Gorilla
+    fightRandom: true,        // characters occasionally have playful cartoon brawls
   },
   model: {
     active: 'ollama',
